@@ -64,7 +64,15 @@ export function submit(options, run = spawnSync) {
     if (!state.actionQueue || typeof state.actionQueue.paused !== "boolean") throw new Error("Неизвестная граница очереди");
     if (state.actionQueue.paused) return { ...applied, next: null, waitingSkipped: "finish-boundary" };
     if (state.currentWork) return { ...applied, next: null, waitingSkipped: "reserved-work" };
-    return { ...applied, next: read(["wait", "--timeout", String(options.wait), "--inbox"]) };
+    const next = read(["wait", "--timeout", String(options.wait), "--inbox"]);
+    if (next.inbox && next.token && fs.statSync(next.inbox).size <= 6000) {
+      if (fs.realpathSync(next.inbox) !== fs.realpathSync(options.inbox)) throw new Error("Путь следующего inbox не совпадает с картой");
+      const event = JSON.parse(fs.readFileSync(next.inbox, "utf8").replace(/^\uFEFF/, ""));
+      if (event.type !== next.type || event.id !== next.id || event.token !== next.token) throw new Error("Следующий inbox изменился; проверьте доставку");
+      const bundled = { ...applied, next: { ...next, event } };
+      if (Buffer.byteLength(JSON.stringify(bundled)) <= 8000) return bundled;
+    }
+    return { ...applied, next };
   } catch (error) {
     return { ...applied, ok: false, phase: "next-event", error: error.message, instruction: "Результат уже применён. Проверьте ожидание/inbox; не отправляйте результат повторно." };
   }

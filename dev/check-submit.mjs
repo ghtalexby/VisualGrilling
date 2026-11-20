@@ -49,6 +49,38 @@ const waitFailure = submit(nextOptions, sequence([staged, { ok: true }, { phase:
 assert.equal(waitFailure.ok, false);
 assert.equal(waitFailure.applied, true);
 assert.equal(waitFailure.phase, "next-event");
+for (const size of [20, 7000]) {
+  const nextEvent = { type: "answer", id: "next", token: "next-token", answer: "x".repeat(size), context: { full: ["Complete evidence"] } };
+  const nextHeader = { type: nextEvent.type, id: nextEvent.id, token: nextEvent.token, inbox };
+  let call = 0;
+  const bundled = submit(nextOptions, () => {
+    if (call === 4) write(inbox, nextEvent);
+    return { status: 0, stdout: JSON.stringify([staged, { ok: true }, { phase: "off" }, { actionQueue: { paused: false } }, nextHeader][call++]) };
+  });
+  assert.equal(bundled.ok, true);
+  if (size === 20) assert.deepEqual(bundled.next.event, nextEvent, "Every event field survives lossless bundling");
+  else assert.equal(bundled.next.event, undefined, "Large events retain bounded file delivery");
+  assert.deepEqual(JSON.parse(fs.readFileSync(inbox)), nextEvent, "The complete inbox remains on disk");
+  write(inbox, event);
+}
+let mismatchCall = 0;
+const mismatch = submit(nextOptions, () => {
+  if (mismatchCall === 4) write(inbox, { type: "answer", id: "next", token: "different" });
+  return { status: 0, stdout: JSON.stringify([staged, { ok: true }, { phase: "off" }, { actionQueue: { paused: false } }, { type: "answer", id: "next", token: "next-token", inbox }][mismatchCall++]) };
+});
+assert.equal(mismatch.ok, false);
+assert.equal(mismatch.applied, true, "Lost next-delivery identity must not replay the accepted result");
+write(inbox, event);
+let boundedCall = 0;
+const boundedEvent = { type: "answer", id: "next", token: "next-token", answer: "x".repeat(2000) };
+const boundedHeader = { type: "answer", id: "next", token: "next-token", inbox, sections: "x".repeat(6500) };
+const bounded = submit(nextOptions, () => {
+  if (boundedCall === 4) write(inbox, boundedEvent);
+  return { status: 0, stdout: JSON.stringify([staged, { ok: true }, { phase: "off" }, { actionQueue: { paused: false } }, boundedHeader][boundedCall++]) };
+});
+assert.equal(bounded.ok, true);
+assert.equal(bounded.next.event, undefined, "Combined output budget applies even when the event itself is small");
+write(inbox, event);
 for (const malformed of [null, [], "unexpected", 1]) {
   let call = 0;
   const failed = submit(options, () => ({ status: 0, stdout: JSON.stringify(call++ === 0 ? { ok: true, staged: true, nextPart: 1, committed: false } : malformed) }));
@@ -79,12 +111,15 @@ try {
   const identity = { type: "discuss", id: received.id, token: received.token };
   write(first, { ...identity, part: 0, more: true, questions: [] });
   write(last, { ...identity, part: 1, more: false, reply: "The real server accepted the ordered transaction." });
+  await api("discuss", { id: "root", message: "Next independent explanation." });
   const applied = submit(parseSubmit(["--inbox", path.join(map, "inbox.json"), "--token", received.token, "--file", first, "--file", last, "--dir", dir, "--name", "live", "--wait", "5"]));
   assert.equal(applied.ok, true, JSON.stringify(applied));
   assert.equal(applied.receipts.length, 2);
-  assert.equal(applied.next.type, "timeout");
+  assert.equal(applied.next.type, "discuss");
+  assert.equal(applied.next.event.message, "Next independent explanation.");
+  assert.deepEqual(applied.next.event, JSON.parse(fs.readFileSync(path.join(map, "inbox.json"))));
   const saved = JSON.parse(fs.readFileSync(path.join(map, "state.json")));
-  assert.equal(saved.nodes.find(n => n.id === "root").chat.at(-1).text, "The real server accepted the ordered transaction.");
+  assert.ok(saved.nodes.find(n => n.id === "root").chat.some(m => m.text === "The real server accepted the ordered transaction."));
   assert.equal((await fetch(`${info.url.replace(/\/$/, "")}/api/state`)).status, 403);
 } finally { child.kill(); }
 console.log(JSON.stringify({ ok: true, directory: dir, realMultipart: true }));
