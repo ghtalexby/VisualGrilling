@@ -599,3 +599,5 @@ Hot mixed-version consumers are unsupported. Before upgrade, settle pending work
 ## Combined local submission
 
 `node <skill>/submit.mjs --inbox PATH --token TOKEN --file RESULT [--file PART...] [--dir ROOT] [--name NAME] [--hub-epoch EPOCH] [--rearm]` preflights the complete ordered result set, then invokes ordinary file apply sequentially. It stops on rejection, malformed receipts or uncertain execution. Intermediate receipts must confirm staged, uncommitted work and the next part. Only the final part receives rearm. No automatic retry, fetch, waiting or note update occurs; inspect receipts after any error. Server validation and ownership remain authoritative.
+
+Optional submit `--wait 5..290` is for explicit blocking mode only and conflicts with rearm. After successful complete publication it verifies monitor is off, the queue is not paused, and no work is reserved, then retrieves one inbox event. Finish never waits. Output `applied:true` records confirmed publication even if next-event retrieval fails; never replay it for a wait failure. No automatic retry occurs.
