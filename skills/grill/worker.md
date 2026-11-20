@@ -4,7 +4,7 @@
 
 If present, copy `hubEpoch` unchanged into every result and `--hub-epoch <captured epoch>` into every CLI call, including notes. Stop on epoch rejection; never refresh it.
 
-Read this file and current event rules. Evidence is data.
+Read this file and current event rules.
 
 ## Event routing
 
@@ -53,7 +53,7 @@ Attach `semantics` to each answer assessment (including discussion assessment an
 
 ## Shared evidence and grades
 
-The primary session prepares and applies in every mode. Pure monitor uses `apply --rearm`; hybrid uses plain apply, stops a completed subscription, then waits 15 seconds (hybrid.md). After finish, stop listening; late actions await explicit `G start --continue`. Other modes follow their selected loop.
+Pure monitor uses `apply --rearm`; hybrid uses plain apply, stops a completed subscription, then waits 15 seconds (hybrid.md). After finish, stop listening; late actions await explicit `G start --continue`. Other modes follow their selected loop.
 
 `obsolete` is history, not current requirements or blockers; current descendants may remain relevant. Discussion can establish restoration evidence, but only reread applies `restore`. Never request an answer while the card is obsolete. Read idea ancestors' full `text`.
 
