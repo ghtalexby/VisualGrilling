@@ -17,10 +17,16 @@
   --f-mono:"JetBrains Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
   color-scheme:light;
 }
-@media (prefers-color-scheme: dark){:root{
+@media (prefers-color-scheme: dark){:root:not([data-theme]),:root[data-theme="system"]{
   --bg:#0E131A; --surface:#17202B; --ink:#E5EAF1; --muted:#95A1B3; --line:#2B3646; --dot:#253041;
   --accent:#8199FF; --accent-ink:#0E131A;
   --ok:#4BC389; --weak:#EFA83A; --gap:#FF6B5F; --verify:#B293FF; --open:#95A1B3; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0E131A; --surface:#17202B; --ink:#E5EAF1; --muted:#95A1B3; --line:#2B3646; --dot:#253041;
+  --accent:#8199FF; --accent-ink:#0E131A; --ok:#4BC389; --weak:#EFA83A; --gap:#FF6B5F; --verify:#B293FF; --open:#95A1B3; color-scheme:dark}
+:root[data-theme="blue"]{
+  --bg:#101F38; --surface:#182E4E; --ink:#EDF5FF; --muted:#A6BDD9; --line:#3E587A; --dot:#304A6C;
+  --accent:#91C9FF; --accent-ink:#101F38; --ok:#75DBAB; --weak:#FFCC80; --gap:#FF998E; --verify:#C5B4FF; --open:#A6BDD9; color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.45;display:flex;flex-direction:column;overflow:hidden}
@@ -284,6 +290,15 @@ label.fl{display:flex;flex-direction:column;gap:6px}
 .queue-item{border-top:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere;white-space:pre-wrap}
 .queue-item.grouped{border-top:0;border-left:2px solid var(--accent);padding-left:12px}
 #queueNotice{font-size:12px;color:var(--muted)}
+#panel select{display:block;width:100%;min-height:44px;margin:8px 0 20px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+.processing-check{display:flex;align-items:flex-start;gap:8px}
+.processing-check input{width:18px;height:18px;flex:none;margin:2px 0;accent-color:var(--accent)}
+.processing-label{display:flex;justify-content:space-between;gap:16px;margin-top:24px}
+.processing-label output,.processing-range{font-variant-numeric:tabular-nums}
+#processingDelay{width:100%;min-height:44px;margin:8px 0 0;accent-color:var(--accent)}
+#processingDelay:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.processing-range{display:flex;justify-content:space-between;color:var(--muted)}
+#bSettings{border-top:1px solid var(--line);margin-top:4px;padding-top:10px}
 </style>
 </head>
 <body>
@@ -293,7 +308,7 @@ label.fl{display:flex;flex-direction:column;gap:6px}
     <div class="map-identity" id="mapIdentity"><div class="map-picker" id="mapPicker"><button class="btn" id="bMaps" aria-expanded="false" aria-controls="mapList">Карты</button><div class="map-list" id="mapList" hidden></div></div>
     <div class="ptitle" id="ptitle"></div>
     </div>
-    <div class="actions"><button class="btn" id="bReread" title="Агент заново прочитает всю карту и перестроит схему. Ваши ответы сохранятся">Перечитать</button><button class="btn" id="bChat">Общий чат</button><div class="spec-control" id="specControl"><button class="btn" id="bSpec" title="Создать план в docs/vgril/specs. Обновление заменяет ручные правки">Создать спеку</button><button class="btn" id="bSpecMenu" aria-label="Сводка и файлы знаний" aria-expanded="false" aria-controls="specMenu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="specMenu" hidden><button class="btn" id="bSummary">Сводка</button><button class="btn" id="bKnowledgeFiles">Файлы знаний</button></div></div></div>
+    <div class="actions"><button class="btn" id="bReread" title="Агент заново прочитает всю карту и перестроит схему. Ваши ответы сохранятся">Перечитать</button><button class="btn" id="bChat">Общий чат</button><div class="spec-control" id="specControl"><button class="btn" id="bSpec" title="Создать план в docs/vgril/specs. Обновление заменяет ручные правки">Создать спеку</button><button class="btn" id="bSpecMenu" aria-label="Сводка, файлы знаний и настройки" aria-expanded="false" aria-controls="specMenu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="specMenu" hidden><button class="btn" id="bSummary">Сводка</button><button class="btn" id="bKnowledgeFiles">Файлы знаний</button><button class="btn" id="bSettings">Настройки</button></div></div></div>
   </div>
   <div class="lrow"><div class="ledger" id="ledger"></div><div class="agent-controls"><div class="notification-control" id="notificationControl" hidden><button class="btn" id="bNotifications" type="button" title="Уведомления" aria-label="Уведомления" aria-expanded="false" aria-controls="notificationsPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notificationCount">0</span></button><section id="notificationsPanel" aria-labelledby="notificationsTitle" tabindex="-1" hidden><div class="notifications-head"><b id="notificationsTitle">Уведомления</b><button class="btn small" id="closeNotifications" type="button">Закрыть</button></div><div id="notificationItems">  <div id="sessionHint" class="why" role="status" hidden>Продолжение в новой сессии снизит расход токенов. Скопируйте контекст у названия карты.</div>
   <div id="queueNotice" role="status"></div>
@@ -336,6 +351,12 @@ function knowledgeFileRows(){
     const expandable=nested&&items.some(child=>child.path!==f.path&&child.path.startsWith(f.path));
     return `<div class="knowledge-file" style="padding-left:${nested?Math.min(parts.length-1,8)*16:0}px">${expandable?`<button id="knowledgeFolder${i}" class="btn small knowledge-folder-toggle" data-folder="${esc(f.path)}" aria-expanded="${knowledgeFolders.has(f.path)}" aria-label="${esc(f.path)}">${knowledgeFolders.has(f.path)?"−":"+"}</button>`:nested?`<span class="knowledge-folder-spacer" aria-hidden="true"></span>`:""}<div title="${esc(f.path)}">${esc(nested?parts.at(-1)+"/":f.path)}${f.error?`<div class="knowledge-file-error">${esc(f.error)}</div>`:""}</div><button id="knowledgeFile${i}" class="btn small" data-ignore-path="${esc(f.path)}" data-ignored="${!knowledgeFilesIgnored}" ${knowledgeFilesBusy?"disabled":""} title="${knowledgeFilesIgnored?"Удалить из игнорируемых и вернуть в анализ":"Удалить из анализа и добавить в игнорируемые"}">${knowledgeFilesIgnored?"Вернуть":"Удалить"}</button></div>`;
   }).join("");
+}
+let processingDraft=null,processingSaving=false,processingError="",autoRereadDraft=null,themeDraft=null,autoCenterDraft=null;
+function processingHint(value){return value===0?"Первое сообщение отправляется модели сразу":`Обработка начнётся через ${value} с после последнего ответа или сообщения`}
+function settingsPanel(){
+  const value=processingDraft??S.processing?.delaySeconds??0,autoReread=autoRereadDraft??S.processing?.autoReread??true,theme=themeDraft??S.processing?.theme??"system",autoCenter=autoCenterDraft??S.processing?.autoCenter??false;
+  return{head:"Настройки",body:`<h2>Обработка ответов и сообщений</h2><p class="why">Настройка действует только для этой карты. Уже начатый разбор продолжается.</p><label class="processing-label" for="processingDelay">Пауза перед обработкой <output id="processingValue" for="processingDelay">${value} с</output></label><input id="processingDelay" type="range" min="0" max="30" step="1" value="${value}" aria-describedby="processingHint" ${processingSaving?"disabled":""}><div class="processing-range" aria-hidden="true"><span>0 с</span><span>30 с</span></div><p id="processingHint">${processingHint(value)}</p><p class="why">Каждый новый отправленный ответ или сообщение запускает отсчёт заново.</p><h2>Перечитывание карты</h2><label for="autoReread">После закрытия последней карточки</label><select id="autoReread" ${processingSaving?"disabled":""}><option value="auto" ${autoReread?"selected":""}>Перечитывать автоматически</option><option value="manual" ${!autoReread?"selected":""}>Только по кнопке «Перечитать»</option></select><p class="why">Проверки после исправления ответов сохраняются в обоих режимах.</p><h2>Навигация по карте</h2><label class="processing-check"><input id="autoCenter" type="checkbox" ${autoCenter?"checked":""} ${processingSaving?"disabled":""}> Центрировать схему при смене фильтра</label><p class="why">Вписывать видимые карточки в экран, как при двойном клике по свободному месту.</p><h2>Оформление</h2><label for="mapTheme">Тема карты</label><select id="mapTheme" ${processingSaving?"disabled":""}>${[["system","Системная"],["light","Светлая"],["dark","Тёмная"],["blue","Синяя"]].map(([id,label])=>`<option value="${id}" ${theme===id?"selected":""}>${label}</option>`).join("")}</select><button class="btn" data-act="save-settings" ${processingSaving?"disabled":""}>${processingSaving?"Сохранение…":"Сохранить"}</button>${processingError?`<p class="err" role="alert">${esc(processingError)}</p>`:""}${panel.saved?'<p role="status">Настройки сохранены</p>':""}`};
 }
 function knowledgeFilesPanel(){
   let body=`<p class="why">Текстовые документы проекта, доступные для анализа. Исключения действуют для всех карт проекта. Файлы на диске сохраняются.</p><div class="row knowledge-file-tabs"><button class="btn" data-act="files-active" aria-pressed="${!knowledgeFilesIgnored}">В анализе · ${knowledgeFiles?.files.length??0}</button><button class="btn" data-act="files-ignored" aria-pressed="${knowledgeFilesIgnored}">Игнорируемые · ${knowledgeFiles?.ignored.length??0}</button><button class="btn" data-act="files-refresh" ${knowledgeFilesBusy?"disabled":""}>Обновить</button></div>`;
@@ -780,6 +801,7 @@ function render(){
 }
 function counts(){const c={open:0,ok:0,weak:0,gap:0,verify:0};S.nodes.filter(n=>["q","idea"].includes(n.kind)&&!n.obsolete&&!n.queuedCreation).forEach(n=>c[n.status]++);return c}
 function renderHeader(){
+  document.documentElement.dataset.theme=S.processing?.theme||"system";
   const jobs=[S.rereadPending,S.specPending,S.reevaluation,...(S.questionRequests||[]),...S.nodes.flatMap(n=>[n.pending,n.analysis,n.job,{stage:n.discuss}])];
   const pending=loaded&&!!(rereadSending||S.queueLength||S.morePending||S.finishPending||jobs.some(j=>j?.stage)||(!S.title&&!S.finished));
   const active=pending&&!offline&&(listening||jobs.some(j=>j?.stage==="thinking"));
@@ -826,6 +848,7 @@ function renderHeader(){
   const conn=$("#conn");
   if(offline){conn.className="conn dead";conn.innerHTML="<i></i>Сервер карты остановлен. Попросите агента продолжить грилинг"}
   else if(workLabel){conn.className="conn working";conn.innerHTML="<i></i>"+esc(workLabel)}
+  else if(listening&&S.processingStatus?.remainingSeconds){conn.className="conn off";conn.innerHTML=`<i></i>Пауза перед обработкой: ${S.processingStatus.remainingSeconds} с`}
   else if(listening){conn.className="conn";conn.innerHTML="<i></i>Агент на связи"}
   else{conn.className="conn off";conn.innerHTML="<i></i>Агент не слушает. Напишите в терминале: <b>продолжай грилинг</b>"}
   const hint=$("#hint");
@@ -1077,6 +1100,7 @@ function summaryPanel(){
 }
 function panelSig(){
   if(!panel)return"";
+  if(panel.mode==="settings")return JSON.stringify([S.processing,processingDraft,autoRereadDraft,themeDraft,autoCenterDraft,processingSaving,processingError,panel.saved]);
   if(panel.mode==="files")return JSON.stringify([knowledgeFiles?.revision,knowledgeFilesError,knowledgeFilesBusy,knowledgeFilesIgnored,knowledgeFilesView,knowledgeSearch,S.knowledgePending,S.knowledgeResult,S.finishPending,S.failedKnowledgeFinish]);
   if(panel.mode==="summary")return JSON.stringify([counts(),S.summary,knowledgeIndex?.revision,knowledgeDocument,S.knowledgePending,S.knowledgeResult,S.coverage,S.morePending,S.finishPending,S.finished,S.specPending,S.specUpdatedAt,S.specError,S.specFile,S.questionRequests,S.rereadPending,S.rereadResult,S.reevaluationError,listening,qs().map(n=>[n.id,n.status,!!n.pending])]);
   if(panel.mode==="ideaDraft")return JSON.stringify([S.rereadPending,listening]);
@@ -1090,6 +1114,7 @@ function renderPanel(revealDiscussion=false){
   let r;
   if(panel.mode==="summary")r=summaryPanel();
   else if(panel.mode==="files")r=knowledgeFilesPanel();
+  else if(panel.mode==="settings")r=settingsPanel();
   else{const n=get(panel.id);if(!n){panel.missing=true;panel=null;p.hidden=true;return}r=n.queuedCreation?{head:"В очереди",body:`<h2>${esc(n.text||n.q)}</h2><p>В очереди</p>`}:panel.mode==="previewSetup"||n.kind==="preview"?previewPanel(n):panel.mode==="ideaDraft"?ideaDraftPanel():panel.mode==="question"?questionPanel():n.kind==="idea"?ideaPanel(n):n.kind==="root"?projectChatPanel(n):nodePanel(n)}
   const queued=(get(panel.id||(panel.mode==="summary"?"root":null))?.queuedActions||[]).filter(a=>!["answer","discuss"].includes(a.type));
   if(queued.length)r.body=`<div class="note">${queued.map(a=>`${esc(actionLabels[a.type]||a.type)} · В очереди`).join("<br>")}</div>`+r.body;
@@ -1298,7 +1323,7 @@ async function poll(force){
     if(d.localeRevision && d.localeRevision!==PAGE_LOCALE){location.reload();return}
     const wasOffline=offline;offline=false;
     S.sessionUsage=d.sessionUsage;S.sessionHint=d.sessionHint;renderUsage();
-    if(force||d.version!==S.version||d.listening!==listening||wasOffline||!loaded||outbox.some(a=>a.accepted&&sequence>a.afterPoll)){
+    if(force||JSON.stringify(d.processingStatus)!==JSON.stringify(S.processingStatus)||d.version!==S.version||d.listening!==listening||wasOffline||!loaded||outbox.some(a=>a.accepted&&sequence>a.afterPoll)){
       const before=panelSig(),oldIds=new Set(S.nodes.map(n=>n.id));
       const first=!loaded,previousErrors=stateErrors(S);
       for(let i=outbox.length-1;i>=0;i--)if(outbox[i].accepted&&sequence>outbox[i].afterPoll)outbox.splice(i,1);
@@ -1398,6 +1423,7 @@ $("#bTransfer").onclick=async()=>{
 $("#bConnection").onclick=()=>checkConnection();
 $("#bStop").onclick=()=>act("/api/finish");
 $("#bReread").onclick=requestReread;
+$("#bSettings").onclick=()=>{closeSpecMenu();processingDraft=null;autoRereadDraft=null;themeDraft=null;autoCenterDraft=null;processingError="";openPanel({mode:"settings"});$("#bSpecMenu").focus()};
 $("#bKnowledgeFiles").onclick=()=>{closeSpecMenu();openPanel({mode:"files"});$("#bSpecMenu").focus();refreshKnowledgeFiles()};
 $("#closeErrorToast").onclick=clearError;
 $("#bChat").onclick=()=>openPanel({mode:"project",id:"root",tab:"discuss"});
@@ -1424,8 +1450,17 @@ $("#panel").addEventListener("paste",async e=>{
   /* the new thumbnail row pushes the input down: keep the send button visible */
   $('#panel [data-act="discuss"]')?.scrollIntoView({block:"nearest"});
 });
+$("#panel").addEventListener("input",e=>{
+  if(e.target.id==="autoReread"){autoRereadDraft=e.target.value==="auto";panel.saved=false;return}
+  if(e.target.id==="autoCenter"){autoCenterDraft=e.target.checked;panel.saved=false;return}
+  if(e.target.id==="mapTheme"){themeDraft=e.target.value;panel.saved=false;return}
+  if(e.target.id!=="processingDelay")return;
+  processingDraft=Number(e.target.value);panel.saved=false;
+  $("#processingValue").textContent=`${processingDraft} с`;
+  $("#processingHint").textContent=processingHint(processingDraft);
+});
 $("#panel").addEventListener("compositionstart",()=>{composing=true});
-$("#panel").addEventListener("pointerdown",e=>{if(e.button===0&&e.target.closest("button"))panelPress=panel});
+$("#panel").addEventListener("pointerdown",e=>{if(e.button===0&&e.target.closest("button,input[type=range]"))panelPress=panel});
 function releasePanelPress(){
   panelPress=null;
   // Let the native click run before replacing its target; also flush canceled gestures.
@@ -1443,7 +1478,7 @@ $("#panel").addEventListener("keydown",e=>{
   if(e.ctrlKey||e.metaKey){t.setRangeText("\n",t.selectionStart,t.selectionEnd,"end");t.dispatchEvent(new Event("input",{bubbles:true}));return}
   if(sending)return;if(t.id==="fAns")submitAnswer();else submitDiscuss();
 });
-$("#panel").addEventListener("click",e=>{
+$("#panel").addEventListener("click",async e=>{
   clearTimeout(clickTimer);
   const im=e.target.closest("img[data-img]");if(im){if(im.src)window.open(im.src);return}
   const o=e.target.closest("[data-open]");if(o){openPanel({mode:"node",id:o.dataset.open});return}
@@ -1480,6 +1515,14 @@ $("#panel").addEventListener("click",e=>{
     case "chatreset":{const id=panel.id;panel.confirmChat=false;clearError();
       api("/api/chatreset",{id,conversationId:id==="root"?projectConversation:undefined}).then(()=>{delete draftQuotes[id];if(panel&&panel.id===id)panel.quote=null;return poll(true)},err=>{showError(err.message);renderPanel()});break}
     case "unquote":delete draftQuotes[panel.id];panel.quote=null;renderPanel();{const f=$("#fMsg");if(f)f.focus()}break;
+    case "save-settings":{
+      if(processingSaving)return;
+      const target=panel,value=processingDraft??S.processing?.delaySeconds??0,autoReread=autoRereadDraft??S.processing?.autoReread??true,theme=themeDraft??S.processing?.theme??"system",autoCenter=autoCenterDraft??S.processing?.autoCenter??false;
+      processingSaving=true;processingError="";target.saved=false;renderPanel();
+      try{const result=await api("/api/settings",{delaySeconds:value,autoReread,theme,autoCenter});S.processing=result.processing;processingDraft=null;autoRereadDraft=null;themeDraft=null;autoCenterDraft=null;target.saved=true;await poll(true)}
+      catch(error){processingError=error.message}
+      finally{processingSaving=false;if(panel===target)renderPanel()}
+      break}
     case "cancel":{const a=S.actionQueue?.actions.filter(a=>a.type==="answer"&&a.target===panel.id&&a.status==="queued").at(-1);if(a)cancelQueued(a.id);else showQueue(true);break}
     case "reread":requestReread();break;
     case "knowledge-open":{
@@ -1594,10 +1637,10 @@ function centerNode(id){
   glideTo(viewWidth()/2-(b.offsetLeft+b.offsetWidth/2)*zoom,vp.clientHeight/2-(b.offsetTop+b.offsetHeight/2)*zoom);
 }
 function focusFilter(){
-  if(!flt){centerMap();return}
-  const matches=[...document.querySelectorAll("#stage .node.q")].filter(b=>{const n=get(b.dataset.id);return n&&["q","idea"].includes(n.kind)&&!n.obsolete&&n.status===flt}).sort((a,b)=>a.offsetLeft-b.offsetLeft||a.offsetTop-b.offsetTop);
-  if(matches.length)centerNode(matches[0].dataset.id);else centerMap();
+  stopGlide();
+  if(S.processing?.autoCenter)fitMap();
 }
+
 function centerMap(){
   const st=$("#stage"),vw=viewWidth(),w=st.offsetWidth*zoom,h=st.offsetHeight*zoom;
   glideTo(w<vw?(vw-w)/2:0,(vp.clientHeight-h)/2);

@@ -39,6 +39,7 @@ import { locale, revision, translate, page } from "./i18n.mjs";
 import { previews } from "./preview.mjs";
 import { registerBoard, updateObservation } from "./hub/registry.mjs";
 import { sessionUsage } from "./usage.mjs";
+import { mapSettings, processingWindow } from "./processing.mjs";
 import { validateWorkerReuseSettings, validateWorkerContextAck } from "./worker-reuse.mjs";
 import { bindSession, requestResume, codexConnection, requestWake, requestTransfer, transferBinding, ResumeError } from "./connection.mjs";
 import { previewDocument } from "./preview-view.mjs";
@@ -110,6 +111,8 @@ async function serve() {
   await readUsage();
   const settings = config(false);
   let S = readJSON(STATE) || freshState();
+  S.processing = { delaySeconds: 0, autoReread: true, theme: "system", autoCenter: false, ...S.processing };
+  let processingTimer = null;
   const lifecycleFile = path.join(DIR, "hub-lifecycle.json");
   let lifecycle = readJSON(lifecycleFile) || { managed: false, paused: false, epoch: null };
   const supersedeTransfer = () => {
@@ -126,6 +129,7 @@ async function serve() {
   };
   const fence = (managed = lifecycle.managed) => {
     stopping = true;
+    clearTimeout(processingTimer);
     if (managed) supersedeTransfer();
     lifecycle = { managed, paused: managed, epoch: randomUUID(), attached: null };
     atomicWrite(lifecycleFile, JSON.stringify(lifecycle));
@@ -865,7 +869,7 @@ ${S.notes || "—"}
     }
     if (S.specJob && S.specJob.stage !== "refresh" && !S.specJob.waiting.length && S.specJob.reviewIds?.length) return reviewDelivery(true);
     if (!S.specJob && S.reevaluation && settled() && !rereadThinking()) return reviewDelivery(false);
-    if (!waitingActions(S).length && !activeActions(S).length && !S.finished && !S.finishPending && !S.rereadJob && rereadReady() && !S.queue.length && qs().some(n => !n.obsolete) && !qs().some(n => !n.obsolete && n.status === "open") && S.autoRereadRevision !== mapRevision()) {
+    if (S.processing.autoReread && !waitingActions(S).length && !activeActions(S).length && !S.finished && !S.finishPending && !S.rereadJob && rereadReady() && !S.queue.length && qs().some(n => !n.obsolete) && !qs().some(n => !n.obsolete && n.status === "open") && S.autoRereadRevision !== mapRevision()) {
       S.autoRereadRevision = mapRevision();
       S.rereadJob = { stage: "queued", manual: false, edits: [], settled: true, requestedAt: Date.now() };
       addCause(S.rereadJob, schedulingCause("reread", "no-open-questions"));
@@ -932,7 +936,7 @@ ${S.notes || "—"}
   }
   function pump() {
     // apply may enqueue follow-up work before completing its current transaction.
-    if (applying || transaction || lifecycle.managed && lifecycle.paused) return;
+    if (stopping || applying || transaction || lifecycle.managed && lifecycle.paused) return;
     // Browser edits can invalidate reserved work before the host fetches/applies it.
     // Keep that active subscription armed; completed work still needs explicit re-arm.
     if (monitor?.event && !monitor.completed && !workIsCurrent()) {
@@ -1599,6 +1603,15 @@ ${S.notes || "—"}
     while (waitingActions(S).length && !underlyingWork() && !S.actionPaused) {
       let next = executableActions(S)[0];
       if (!next) break;
+      const window = processingWindow(S, executableActions(S));
+      clearTimeout(processingTimer);
+      processingTimer = null;
+      if (window?.remainingSeconds) {
+        processingTimer = setTimeout(() => { processingTimer = null; pump(); }, Math.max(1, window.until - Date.now()));
+        processingTimer.unref();
+        break;
+      }
+      if (window) { S.processingReleasedThrough = window.through; save(); }
       // A prerequisite retried to the tail runs before the action that depends on it.
       for (const seen = new Set([next.id]);;) {
         const pending = next.dependencies.map(id => { let a = S.actions.find(x => x.id === id); while (a?.retriedBy) a = S.actions.find(x => x.id === a.retriedBy); return a; }).find(a => a?.status === "queued" && !seen.has(a.id));
@@ -1608,7 +1621,7 @@ ${S.notes || "—"}
       if (localOnly && !["/api/chatreset", "/api/idea/delete", "/api/spec-migrate", "/api/preview/save", "/api/preview/restore", "/api/preview/policy", "/api/preview/delete"].includes(next.route)) break;
       // A retried prerequisite may cross the hold; adjacent late inputs may not.
       const eligible = new Set(executableActions(S).map(a => a.id));
-      const group = actionGroup(S, next, a => a === next || eligible.has(a.id));
+      const group = actionGroup(S, next, a => a === next || eligible.has(a.id) && (!S.processing.delaySeconds || a.sequence <= (S.processingReleasedThrough || 0)));
       const first = group[0];
       const latest = id => { let a = S.actions.find(x => x.id === id); while (a?.retriedBy) a = S.actions.find(x => x.id === a.retriedBy); return a; };
       if (first.dependencies.some(id => { const a = latest(id); return a?.status === "failed" || a?.status === "cancelled" && a.cancelledFrom !== "needs-decision"; })) {
@@ -2013,6 +2026,8 @@ ${S.notes || "—"}
           start: `${process.platform === "win32" ? "Set-Location -LiteralPath" : "cd --"} ${quote(process.cwd())}${process.platform === "win32" ? "; if ($?) { " : " && "}node ${quote(path.join(HERE, "grill.mjs"))} start --dir ${quote(BASE)}${NAME ? " --name " + NAME : ""} --continue${process.platform === "win32" ? " }" : ""}` };
         if (S.sessionTransfer) resume.transfer = { ...transferStatus(), file: path.join(DIR, "session-transfer.json"), instructions: path.join(HERE, "session-transfer.md") };
         rest.resume = resume;
+        const processing = processingWindow(S, executableActions(S));
+        rest.processingStatus = processing?.remainingSeconds ? { until: processing.until, remainingSeconds: processing.remainingSeconds } : null;
         rest.contextStats = S.contextStats || { recent: [], totals: {} };
         return send(res, 200, { ...rest, sessionTransfer: transferStatus(), sessionUsage: await readUsage(), sessionHint: sessionHint(), failedKnowledgeFinish: !!failedKnowledge()?.resume.finishPending, knowledgePending: knowledgeJob ? { stage: knowledgeJob.stage, reason: knowledgeJob.reason } : failedKnowledge() ? { stage: "blocked", reason: failedKnowledge().resume.reason } : null, coverage: coverage(), mapKey: createHash("sha256").update(process.platform === "win32" ? DIR.toLowerCase() : DIR).digest("hex"), nodes: S.nodes.map(n => n.kind === "preview" ? preview.publicNode(n) : n.kind === "idea" ? { ...n, deleteBlocked: false } : n), name: NAME, localeRevision: revision(S.locale), specPending: specJob ? { stage: specJob.stage, waiting: specJob.waiting.length + (specJob.ideaWaiting?.length || 0) } : null, rereadPending: rereadJob ? { stage: rereadJob.stage, locked: false } : null, actionQueue: publicActions(), queueLength: queueLength(), listening: isListening(), currentWork: currentWork ? { type: currentWork.type } : null });
       }
@@ -2165,6 +2180,12 @@ ${S.notes || "—"}
         monitor = { phase: "armed", owner: binding.id, delivery: null, event: null };
         pump(); return send(res, 200, monitorStatus());
       }
+      if (p === "/api/settings") {
+        S.processing = mapSettings(b, S.processing);
+        clearTimeout(processingTimer); processingTimer = null;
+        save(); pump();
+        return send(res, 200, { ok: true, processing: S.processing });
+      }
       if (actionRoutes.has(p)) {
         validateAction(p, b);
         const known = S.actions.some(a => a.id === b.actionId), action = acceptAction(S, p, b);
@@ -2214,7 +2235,8 @@ ${S.notes || "—"}
         const v = S.version;
         const retainedPreviews = preview.reconcile(S.nodes, [{ id: "root", parentId: null, kind: "root" }]).filter(n => n.kind === "preview");
         activeStats = null;
-        S = { ...freshState(), locale: S.locale, version: v, specOwner: S.specOwner, specFile: S.specFile, specUpdatedAt: S.specUpdatedAt, knowledgeSession: randomUUID(),
+        clearTimeout(processingTimer); processingTimer = null;
+        S = { ...freshState(), processing: S.processing, locale: S.locale, version: v, specOwner: S.specOwner, specFile: S.specFile, specUpdatedAt: S.specUpdatedAt, knowledgeSession: randomUUID(),
           title: clean(b.title, 80) || t("Проект"), brief: clean(b.brief, 6000), arch: clean(b.arch, 6000) };
         initializeActions(S); persistedNodes = []; actionsEnabled = true;
         S.nodes.push(...questions); S.reserve = reserve; S.reserveRevision = reserve === null ? null : mapRevision();
