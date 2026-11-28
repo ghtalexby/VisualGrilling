@@ -128,7 +128,6 @@
   "Завершить и получить итог": "Finish and get the summary",
   "Остановить": "Stop",
   "Останавливаю…": "Stopping…",
-  "Завершить грилинг: агент подготовит итог и перестанет слушать карту": "Finish the grilling: the agent prepares the summary and stops listening to the map",
   "Экспорт в": "Export to",
   "Для": "For",
   "Полный отчёт Агент сохраняет в папку карты:": "The agent saves the full report in the map directory:",
@@ -609,5 +608,9 @@
   "Центрировать схему при смене фильтра": "Center the map when changing filters",
   "Вписывать видимые карточки в экран, как при двойном клике по свободному месту.": "Fit visible cards to the screen, like double-clicking empty space.",
   "Некорректный режим центрирования": "Invalid centering mode",
-  "Объяснение оценки": "Grade explanation"
+  "Объяснение оценки": "Grade explanation",
+  "Остановить обработку и сервер, сохранив карту": "Stop processing and the server, preserving the map",
+  "Карта остановлена. Продолжите её в менеджере карт.": "Map stopped. Resume it in the boards Hub.",
+  "Карта сохранена. Сервер остановлен. Продолжите карту в менеджере карт.": "Map saved. Server stopped. Resume the map in the boards Hub.",
+  "Карта сохранена и обработка заблокирована. Остановка процесса агента не подтверждена. Проверьте её в менеджере карт.": "Map saved and processing blocked. Agent process shutdown is unconfirmed. Check it in the boards Hub."
 }

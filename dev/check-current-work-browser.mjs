@@ -39,6 +39,7 @@ try {
   await new Promise(r => ws.addEventListener("open", r, { once: true }));
   ws.addEventListener("message", e => { const m = JSON.parse(e.data), p = pending.get(m.id); if (p) { pending.delete(m.id); if (m.error) p.reject(new Error(JSON.stringify(m.error))); else p.resolve(m.result); } });
   await cdp("Page.navigate", { url }); await until(() => js("typeof loaded!=='undefined'&&loaded"));
+  assert.equal(await js('document.querySelector("#bStop").title'), "Stop processing and the server, preserving the map");
 
   // Connection split control: keyboard, focus, endpoint, progress and responsive bounds.
   await js('document.querySelector("#bConnectionMenu").focus()');
@@ -274,7 +275,7 @@ try {
   await api("locale", { language: "ru" });
   await js("window.beforeReload=true");
   await cdp("Page.reload"); await until(() => js('!window.beforeReload&&typeof loaded!=="undefined"&&loaded&&document.documentElement.lang==="ru"'));
-  await js('poll=async()=>{};listening=false;S.currentWork={type:"spec"};renderHeader()');
+  await js('window.activePoll=poll;poll=async()=>{};listening=false;S.currentWork={type:"spec"};renderHeader()');
   assert.equal(await js('document.querySelector("#conn").textContent'), "Агент составляет спеку…");
   for (const type of ["answer","discuss","reread","reevaluate","question","idea","preview","spec","knowledge","more","finish"]) {
     await js(`S.currentWork={type:${JSON.stringify(type)}};renderHeader()`);
@@ -283,7 +284,46 @@ try {
   await js('S.currentWork=null;listening=true;renderHeader()');
   assert.equal(await js('document.querySelector("#conn").textContent'), "Агент на связи");
   assert.equal(await js('getComputedStyle(document.querySelector("#conn i")).animationName'), "none");
-  console.log("Current work browser checks passed");
+  // Stop is available without a listener and during finish; failed transport is
+  // not acknowledged as a stopped server, and repeated clicks share one request.
+  await js('S.currentWork=null;listening=false;S.finishPending=true;renderHeader();window.stopApi=api;window.stopCalls=[];api=async(p,b)=>{stopCalls.push(p);return new Promise((resolve,reject)=>{window.rejectStop=reject})};document.querySelector("#bStop").click();document.querySelector("#bStop").click()');
+  assert.deepEqual(await js('stopCalls'), ["/api/control/stop"]);
+  assert.equal(await js('document.querySelector("#bStop").getAttribute("aria-busy")'), "true");
+  await js('rejectStop(new Error("Stop rejected"))'); await until(() => js('!stopSending'));
+  assert.equal(await js('stopped'), false);
+  assert.equal(await js('document.querySelector("#bStop").disabled'), false);
+  await js('api=stopApi;drafts.keep="Unsent draft";document.querySelector("#bStop").click()');
+  await until(() => js('stopped&&!stopSending'));
+  assert.equal(await js('drafts.keep'), "Unsent draft");
+  assert.equal(await js('document.querySelector("#bStop").disabled'), true);
+  assert.match(await js('document.querySelector("#conn").textContent'), /Карта сохранена.*Сервер остановлен/);
+  await js('window.stoppedOutboxSize=outbox.length;openPanel({mode:"project",id:"root",tab:"discuss"});drafts["d:"+chatKey("root")]="Keep this stopped draft";renderPanel();submitDiscuss()');
+  assert.equal(await js('drafts["d:"+chatKey("root")]'), "Keep this stopped draft");
+  assert.equal(await js('outbox.length===stoppedOutboxSize'), true);
+  await js('clearError();panel=null;renderPanel()');
+  if (process.env.GRILL_STOP_SCREENSHOT_DIR) {
+    fs.mkdirSync(process.env.GRILL_STOP_SCREENSHOT_DIR, { recursive: true });
+    for (const width of [1280, 390]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      const shot = await cdp("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(process.env.GRILL_STOP_SCREENSHOT_DIR, `stop-ru-${width}.png`), Buffer.from(shot.data, "base64"));
+    }
+  }
+  await until(() => server.exitCode !== null);
+  await assert.rejects(fetch(url, { signal: AbortSignal.timeout(1000) }));
+  // Simulate explicit Hub Play on the same port. A different board must never
+  // receive this tab's retained inputs; the same claimed board can resume.
+  const portBeforeStop = new URL(url).port;
+  server = spawn(process.execPath, [cli, "serve", "--dir", dir, "--name", "check", "--port", portBeforeStop], { cwd, stdio: "ignore", windowsHide: true });
+  await until(async () => { try { return (await api("hub")).paused; } catch { return false; } });
+  await js('poll=activePoll;poll(true)');
+  assert.equal(await js('stopped'), true);
+  await api("hub/claim", {});
+  await js('poll(true)');
+  await until(() => js('!stopped&&!offline'));
+  assert.equal(await js('drafts["d:"+chatKey("root")]'), "Keep this stopped draft");
+  assert.equal(await js('document.querySelector("#bStop").disabled'), false);
+  console.log("Current work and Stop browser checks passed");
 } finally {
   // Close Chromium normally so its profile-owning subprocesses exit on Windows.
   if (ws?.readyState === WebSocket.OPEN) {

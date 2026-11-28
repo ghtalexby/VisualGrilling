@@ -38,6 +38,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { locale, revision, translate, page } from "./i18n.mjs";
 import { previews } from "./preview.mjs";
 import { registerBoard, updateObservation } from "./hub/registry.mjs";
+import { stopFencedAgent } from "./hub/stop.mjs";
 import { sessionUsage } from "./usage.mjs";
 import { mapSettings, processingWindow } from "./processing.mjs";
 import { validateWorkerReuseSettings, validateWorkerContextAck } from "./worker-reuse.mjs";
@@ -2096,16 +2097,23 @@ ${S.notes || "—"}
         atomicWrite(lifecycleFile, JSON.stringify(lifecycle)); save();
         return send(res, 200, hubStatus());
       }
-      if (p === "/api/hub/stop") {
-        // A renamed directory has already carried the durable journal away.
-        // Shut down without recreating the old path or copying stale memory over it.
+      if (p === "/api/control/stop" || p === "/api/hub/stop") {
+        const managed = lifecycle.managed;
+        // A renamed directory already carried the journal away: never recreate
+        // the old path or copy stale in-memory state over the moved map.
         if (!fs.existsSync(DIR)) {
           stopping = true;
+          clearTimeout(processingTimer);
           lifecycle = { managed: true, paused: true, epoch: randomUUID(), attached: null };
           monitor = null; lastActivity = 0;
           for (const w of waiters.splice(0)) { clearTimeout(w.timer); send(w.res, 409, { error: "Обработка карты остановлена" }); }
         } else fence(true);
-        send(res, 200, hubStatus());
+        let agentStopped = null;
+        if (p === "/api/control/stop" && managed) {
+          try { await stopFencedAgent(board.id, lifecycle.epoch); agentStopped = true; }
+          catch { agentStopped = false; }
+        }
+        send(res, 200, p === "/api/control/stop" ? { ok: true, fenced: true, agentStopped, boardId: board?.id, epoch: lifecycle.epoch } : hubStatus());
         setTimeout(() => { try { fs.unlinkSync(INFO); } catch {} process.exit(0); }, 100); return;
       }
       if (p === "/api/transfer") {

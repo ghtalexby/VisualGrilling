@@ -230,7 +230,12 @@ export function createHubController(config, options = {}) {
         }
         return plays.get(id);
       }
-      if (method === "stop" || method === "rebind") plays.delete(id);
+      if (method === "stop" || method === "stopFenced" || method === "rebind") plays.delete(id);
+      if (method === "stopFenced") return serial(id, async () => {
+        const status = await probe(board(id));
+        if (status.server !== "running" || !status.hub?.paused || status.hub.epoch !== params.epoch) throw new Error("Stopped board epoch mismatch");
+        return adapter.stop(id);
+      });
       if (method === "stop") return serial(id, async () => {
         const record = board(id), status = await startServer(record);
         await call(record, status, "stop"); const result = await adapter.stop(id);

@@ -48,11 +48,11 @@ async function stop() {
 const options = ["A", "B"], recommendation = { option: "B", reason: "Project evidence" };
 try {
   const ui = fs.readFileSync(new URL("../skills/grill/ui.html", import.meta.url), "utf8");
-  // A continued map retains finished:true; its connected header must allow another finish.
+  // Stop works independently of finish and listener state; only its own request is busy.
   const controls = {}, headerState = { finished: true, nodes: [{ kind: "q" }] };
   const headerContext = vm.createContext({
-    S: headerState, loaded: true, listening: true, offline: false, panel: null, rereadSending: false, resumeSending: false,
-    showObsolete: false, coverageText: () => "", qs: () => headerState.nodes, counts: () => ({}), ORDER: [], document: {},
+    S: headerState, loaded: true, listening: true, offline: false, panel: null, rereadSending: false, resumeSending: false, specSending: false, stopSending: false, stopped: false,
+    showObsolete: false, coverageText: () => "", qs: () => headerState.nodes, counts: () => ({}), ORDER: [], document: { documentElement: { dataset: {} } },
     renderQueue: () => {},
     renderUsage: () => {}, // Token rendering is outside this isolated Stop-button check.
     renderResumeCopy: () => {}, // Clipboard rendering is covered by check-copy-browser.
@@ -63,6 +63,10 @@ try {
   assert.equal(controls["#bStop"].disabled, false); assert.notEqual(controls["#bStop"].hidden, true);
   const stopLabel = controls["#bStop"]["aria-label"];
   headerState.finishPending = true; vm.runInContext(headerCode, headerContext);
+  assert.equal(controls["#bStop"].disabled, false);
+  headerContext.listening = false; headerState.nodes = []; vm.runInContext(headerCode, headerContext);
+  assert.equal(controls["#bStop"].disabled, false);
+  headerContext.stopSending = true; vm.runInContext(headerCode, headerContext);
   assert.equal(controls["#bStop"].disabled, true); assert.notEqual(controls["#bStop"]["aria-label"], stopLabel);
 
   // Historical cards retain readable answers but are not answerable or selected as active work.
@@ -92,7 +96,7 @@ try {
   let resolveImage, urlCount = 0;
   const revoked = [];
   const imageContext = vm.createContext({
-    imgUrls, S: imageState,
+    imgUrls, S: imageState, outbox: [],
     fetch: async route => ({ ok: true, blob: () => route.endsWith("late.png") ? new Promise(resolve => { resolveImage = resolve; }) : {} }),
     URL: { createObjectURL: () => "blob:" + ++urlCount, revokeObjectURL: u => revoked.push(u) }
   });

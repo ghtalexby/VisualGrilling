@@ -315,7 +315,7 @@ label.fl{display:flex;flex-direction:column;gap:6px}
   <div class="lrow"><div class="ledger" id="ledger"></div><div class="agent-controls"><div class="notification-control" id="notificationControl" hidden><button class="btn" id="bNotifications" type="button" title="Уведомления" aria-label="Уведомления" aria-expanded="false" aria-controls="notificationsPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notificationCount">0</span></button><section id="notificationsPanel" aria-labelledby="notificationsTitle" tabindex="-1" hidden><div class="notifications-head"><b id="notificationsTitle">Уведомления</b><button class="btn small" id="closeNotifications" type="button">Закрыть</button></div><div id="notificationItems">  <div id="sessionHint" class="why" role="status" hidden>Продолжение в новой сессии снизит расход токенов. Скопируйте контекст у названия карты.</div>
   <div id="queueNotice" role="status"></div>
   <div id="transferNotice" class="why" role="status" hidden></div><div id="resumeNotice" class="why" role="status" hidden></div>
-  <div id="finishedNotice" hidden></div></div><p id="notificationsEmpty">Нет уведомлений</p></section></div><div class="conn" id="conn"></div><div class="queue-control" id="queueControl"><button class="queue-circle" id="queueCount" title="Очередь" hidden></button><button class="queue-circle" id="queueIssues" title="Ошибки очереди" hidden>!</button><div id="queueWindow" hidden></div></div><div class="session-usage"><button type="button" id="usageTotal" aria-describedby="usageDetails">Токены сессии: нет данных</button><div class="usage-tooltip" id="usageDetails" role="tooltip" hidden></div></div><div class="connection-control" id="connectionControl"><button class="btn agent-control" id="bConnection" aria-label="Проверить связь" title="Проверить связь с агентом и восстановить при отключении"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></svg></button><button class="btn" id="bConnectionMenu" aria-label="Действия с сессией" aria-expanded="false" aria-controls="connectionMenu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="connectionMenu" hidden><button class="btn" id="bTransfer">Продолжить в новой сессии</button><p id="transferStatus" role="status" hidden></p></div></div><button class="btn agent-control" id="bStop" aria-label="Остановить" title="Завершить грилинг: агент подготовит итог и перестанет слушать карту"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button></div></div>
+  <div id="finishedNotice" hidden></div></div><p id="notificationsEmpty">Нет уведомлений</p></section></div><div class="conn" id="conn"></div><div class="queue-control" id="queueControl"><button class="queue-circle" id="queueCount" title="Очередь" hidden></button><button class="queue-circle" id="queueIssues" title="Ошибки очереди" hidden>!</button><div id="queueWindow" hidden></div></div><div class="session-usage"><button type="button" id="usageTotal" aria-describedby="usageDetails">Токены сессии: нет данных</button><div class="usage-tooltip" id="usageDetails" role="tooltip" hidden></div></div><div class="connection-control" id="connectionControl"><button class="btn agent-control" id="bConnection" aria-label="Проверить связь" title="Проверить связь с агентом и восстановить при отключении"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></svg></button><button class="btn" id="bConnectionMenu" aria-label="Действия с сессией" aria-expanded="false" aria-controls="connectionMenu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="connectionMenu" hidden><button class="btn" id="bTransfer">Продолжить в новой сессии</button><p id="transferStatus" role="status" hidden></p></div></div><button class="btn agent-control" id="bStop" aria-label="Остановить" title="Остановить обработку и сервер, сохранив карту"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button></div></div>
 
 </header>
 <main>
@@ -381,7 +381,7 @@ async function refreshKnowledgeFiles(change){
 }
 document.addEventListener("input",e=>{if(e.target.id==="knowledgeSearch"){knowledgeSearch[knowledgeFilesView]=e.target.value;$("#knowledgeFileRows").innerHTML=knowledgeFileRows()}});
 let S={nodes:[{id:"root",parentId:null,kind:"root"}],title:"",version:-1};
-let listening=false, offline=false, loaded=false, resumeSending=false;
+let listening=false, offline=false, loaded=false, resumeSending=false, stopSending=false, stopped=false, stoppedBoard=null;
 let rereadSending=false;
 let specSending=false;
 let panel=null, confirmReset=false, sending=null, composing=false, deferPanel=false, quietScroll=0;
@@ -471,6 +471,7 @@ function stateErrors(state){
 
 const queuedRoute=/^\/api\/(answer|discuss|chatreset|question|more|reread|spec|finish|idea(?:\/(analyze|edit|delete))?|knowledge-import|spec-migrate|preview\/(prepare|build|policy|delete|save|restore))$/;
 async function api(p,body){
+  if(body&&(stopSending||stopped)&&p!=="/api/control/stop")throw new Error("Карта остановлена. Продолжите её в менеджере карт.");
   if(body&&queuedRoute.test(p))return new Promise((resolve,reject)=>{
     transportQueue.push({path:p,body:structuredClone(body),resolve,reject});
     setTimeout(()=>deliverOutbox(),0);
@@ -826,12 +827,12 @@ function renderHeader(){
   renderQueue();
   rereadButton.classList.toggle("reread-busy",rereadBusy);
   rereadButton.setAttribute("aria-busy",String(rereadBusy));
-  $("#bStop").setAttribute("aria-label",S.finishPending?"Останавливаю…":"Остановить");
-  $("#bStop").setAttribute("aria-busy",String(!!S.finishPending));
-  $("#bStop").disabled=!!S.finishPending||!qs().length||!listening||offline;
+  $("#bStop").setAttribute("aria-label",stopSending?"Останавливаю…":"Остановить");
+  $("#bStop").setAttribute("aria-busy",String(stopSending));
+  $("#bStop").disabled=stopSending||stopped||!loaded||offline;
   const transfer=S.sessionTransfer, transferring=transfer&&transfer.phase!=="attached";
-  $("#bConnection").disabled=resumeSending||!loaded||!!transferring;
-  $("#bTransfer").disabled=resumeSending||!loaded||offline||!!transferring;
+  $("#bConnection").disabled=stopSending||stopped||resumeSending||!loaded||!!transferring;
+  $("#bTransfer").disabled=stopSending||stopped||resumeSending||!loaded||offline||!!transferring;
   $("#bConnectionMenu").disabled=!loaded;
   const transferText=transfer?.error||(transfer?.phase==="requested"?"Завершаем текущую обработку…":transfer?.phase==="creating"?"Подключаем новую сессию…":transfer?.phase==="attached"?"Карта передана новой сессии.":"");
   $("#transferStatus").hidden=!transferText;$("#transferStatus").textContent=transferText;
@@ -848,7 +849,8 @@ function renderHeader(){
   const workLabel=Object.hasOwn(workLabels,S.currentWork?.type)?workLabels[S.currentWork.type]:null;
   renderUsage();
   const conn=$("#conn");
-  if(offline){conn.className="conn dead";conn.innerHTML="<i></i>Сервер карты остановлен. Попросите агента продолжить грилинг"}
+  if(stopped){conn.className="conn dead";conn.textContent="Карта сохранена. Сервер остановлен. Продолжите карту в менеджере карт."}
+  else if(offline){conn.className="conn dead";conn.innerHTML="<i></i>Сервер карты остановлен. Попросите агента продолжить грилинг"}
   else if(workLabel){conn.className="conn working";conn.innerHTML="<i></i>"+esc(workLabel)}
   else if(listening&&S.processingStatus?.remainingSeconds){conn.className="conn off";conn.innerHTML=`<i></i>Пауза перед обработкой: ${S.processingStatus.remainingSeconds} с`}
   else if(listening){conn.className="conn";conn.innerHTML="<i></i>Агент на связи"}
@@ -1174,6 +1176,7 @@ function refreshLocalView(){
   S=projectQueuedState(structuredClone(canonicalState));render();renderPanel();
 }
 function enqueueLocal(type,input){
+  if(stopSending||stopped){showError("Карта остановлена. Продолжите её в менеджере карт.");return null}
   const action={actionId:crypto.randomUUID(),type,input,at:Date.now(),images:input.images||[]};
   outbox.push(action);
   transportQueue.push({action});
@@ -1200,7 +1203,7 @@ function deliverOutbox(){
   if(outboxDelivery)return outboxDelivery;
   outboxDelivery=(async()=>{
     for(;;){
-      const entry=transportQueue[0];if(!entry)break;
+      const entry=transportQueue[0];if(!entry||stopSending||stopped)break;
       const action=entry.action;
       if(!action){
         try{entry.resolve(await requestApi(entry.path,entry.body,entry));transportQueue.shift()}
@@ -1236,7 +1239,7 @@ async function submitAnswer(){
   const id=panel.id,t=$("#fAns"),raw=t?t.value:"",choices=[...(selections[id]||[])],answer=[...choices,raw.trim()].filter(Boolean).join("\n");
   if(answer.length>3000){showError("Общий ответ длиннее 3000 символов.");renderPanel();return}
   if(!answer){showError("Напишите ответ или выберите вариант.");renderPanel();return}
-  clearError();enqueueLocal("answer",{id,answer});
+  clearError();if(!enqueueLocal("answer",{id,answer}))return;
   delete drafts[id];delete selections[id];panel.edit=false;
   refreshLocalView();
 }
@@ -1247,7 +1250,7 @@ async function submitDiscuss(request){
     return;
   }
   if(!message&&!quote&&!images.length){showError("Напишите сообщение.");renderPanel();return}
-  clearError();enqueueLocal("discuss",{id,message,quote,about,images,conversationId});
+  clearError();if(!enqueueLocal("discuss",{id,message,quote,about,images,conversationId}))return;
   if(images.length)draftImages[key]=(draftImages[key]||[]).filter(x=>!images.includes(x));
   if(!request)delete drafts["d:"+key];
   if(!request&&draftQuotes[id]===q)delete draftQuotes[id];
@@ -1318,10 +1321,17 @@ function projectQueuedState(state){
 }
 
 async function poll(force){
+  if(stopSending)return;
   const sequence=++pollSequence;
   try{
+    let resumed=false;
+    if(stopped){
+      const hub=await api("/api/hub");
+      if(stopSending||sequence<appliedPoll||hub.id!==stoppedBoard?.boardId||hub.paused||hub.epoch===stoppedBoard?.epoch)return;
+      stopped=false;resumed=true;
+    }
     const d=await api("/api/state");
-    if(sequence<appliedPoll)return;
+    if(sequence<appliedPoll||stopSending||stopped)return;
     appliedPoll=sequence;
     if(d.localeRevision && d.localeRevision!==PAGE_LOCALE){location.reload();return}
     const wasOffline=offline;offline=false;
@@ -1342,7 +1352,8 @@ async function poll(force){
       else if(wasOffline)showImages($("#panel")); /* the signature ignores connectivity: retry images that failed during the outage */
       setTimeout(()=>fresh.clear(),2000);
     }
-  }catch(e){if(sequence<appliedPoll)return;if(!offline){offline=true;renderHeader()}}
+    if(resumed)deliverOutbox();
+  }catch(e){if(sequence<appliedPoll||stopSending||stopped)return;if(!offline){offline=true;renderHeader()}}
 }
 
 /* ---------- events ---------- */
@@ -1424,7 +1435,16 @@ $("#bTransfer").onclick=async()=>{
   finally{resumeSending=false;renderHeader();$("#bConnectionMenu").focus()}
 };
 $("#bConnection").onclick=()=>checkConnection();
-$("#bStop").onclick=()=>act("/api/finish");
+$("#bStop").onclick=async()=>{
+  if(stopSending||stopped)return;
+  stopSending=true;clearError();renderHeader();
+  try{
+    const result=await api("/api/control/stop",{});
+    stoppedBoard=result;stopped=true;offline=true;listening=false;
+    if(result.agentStopped===false)showError("Карта сохранена и обработка заблокирована. Остановка процесса агента не подтверждена. Проверьте её в менеджере карт.");
+  }catch(e){showError(e.message)}
+  finally{stopSending=false;renderHeader();if(!stopped)deliverOutbox()}
+};
 $("#bReread").onclick=requestReread;
 $("#bSettings").onclick=()=>{closeSpecMenu();processingDraft=null;autoRereadDraft=null;themeDraft=null;autoCenterDraft=null;processingError="";openPanel({mode:"settings"});$("#bSpecMenu").focus()};
 $("#bKnowledgeFiles").onclick=()=>{closeSpecMenu();openPanel({mode:"files"});$("#bSpecMenu").focus();refreshKnowledgeFiles()};

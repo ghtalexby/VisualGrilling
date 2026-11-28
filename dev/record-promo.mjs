@@ -284,10 +284,10 @@ async function storyboard(ids, started) {
   await js('document.querySelector("#panel .chat .msg.claude")?.scrollIntoView({block:"center",behavior:"smooth"})');
   await sleep(3600);
 
-  // Finish: verdict, risks and checks.
+  // Finish is an explicit queued request, separate from the header Stop.
   await frame(null);
-  await click("#bStop", 800);
-  await caption("Stop any time for a verdict, key risks and checks for the week");
+  await js('act("/api/finish")');
+  await caption("Request a summary for a verdict, key risks and checks for the week");
   await until(() => js("!!S.summary"), "summary");
   if (!await js('panel?.mode==="summary"')) await js('openPanel({mode:"summary"})');
   await until(() => point("#panel .final"), "summary panel");
