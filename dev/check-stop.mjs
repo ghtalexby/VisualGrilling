@@ -69,8 +69,20 @@ try {
   const board = await api("hub");
   await assert.rejects(service.controller.command("stopFenced", { boardId: board.id, epoch: lease.epoch }), /epoch mismatch/);
   assert.equal(stops, 0);
+  await api("control/stop", { stopServer: "false" }, {}, 400);
+  const paused = await api("control/stop", { stopServer: false });
+  assert.equal(paused.agentStopped, true); assert.equal(paused.serverStopped, false);
+  assert.equal((await api("hub")).paused, true);
+  assert.equal((await fetch(url)).status, 200);
+  assert.equal(server.exitCode, null);
+  assert.equal((await api("state")).finished, false);
+  await api("wait?timeout=1", undefined, epoch, 409);
+  await api("apply", { type: "answer", id, token: replay.token, status: "ok", verdict: "Late" }, epoch, 409);
+  const resumed = await api("hub/claim", {});
+  assert.notEqual(resumed.epoch, paused.epoch);
+  assert.equal((await api("wait?timeout=1", undefined, { "x-grill-epoch": resumed.epoch })).id, id);
   const result = await api("control/stop", {});
-  assert.equal(result.agentStopped, true); assert.equal(stops, 1);
+  assert.equal(result.agentStopped, true); assert.equal(stops, 2); assert.equal(result.serverStopped, true);
   await exited();
   await service.close(); service = null;
 
@@ -82,6 +94,7 @@ try {
   await start();
   const moved = path.join(base, "moved"); fs.renameSync(dir, moved);
   const bytes = fs.readFileSync(path.join(moved, "state.json"));
+  await api("control/stop", { stopServer: false }, {}, 409);
   await api("control/stop", {});
   await Promise.race([server.done, sleep(5000).then(() => { if (server.exitCode === null) throw new Error("Moved server did not stop"); })]);
   assert.equal(server.exitCode, 0); assert.equal(fs.existsSync(dir), false);

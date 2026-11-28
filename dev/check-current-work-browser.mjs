@@ -39,7 +39,30 @@ try {
   await new Promise(r => ws.addEventListener("open", r, { once: true }));
   ws.addEventListener("message", e => { const m = JSON.parse(e.data), p = pending.get(m.id); if (p) { pending.delete(m.id); if (m.error) p.reject(new Error(JSON.stringify(m.error))); else p.resolve(m.result); } });
   await cdp("Page.navigate", { url }); await until(() => js("typeof loaded!=='undefined'&&loaded"));
-  assert.equal(await js('document.querySelector("#bStop").title'), "Stop processing and the server, preserving the map");
+  assert.equal(await js('document.querySelector("#bStop").title'), "Stop map processing");
+
+  await js('document.querySelector("#bStop").click()');
+  assert.equal(await js('document.querySelector("#stopDialog").open'), true);
+  assert.equal(await js('document.activeElement.id'), "stopNo");
+  assert.equal(await js('document.querySelector("#stopDialogTitle").textContent'), "Stop the server?");
+  if (process.env.GRILL_STOP_SCREENSHOT_DIR) {
+    fs.mkdirSync(process.env.GRILL_STOP_SCREENSHOT_DIR, { recursive: true });
+    for (const width of [1280, 390]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      for (const theme of ["light", "dark"]) {
+        await js(`document.documentElement.dataset.theme=${JSON.stringify(theme)}`);
+        const shot = await cdp("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(path.join(process.env.GRILL_STOP_SCREENSHOT_DIR, `confirm-en-${theme}-${width}.png`), Buffer.from(shot.data, "base64"));
+      }
+    }
+  }
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await until(() => js('!document.querySelector("#stopDialog").open'));
+  assert.equal(await js('stopped'), false);
+  await js('document.querySelector("#bStop").click();document.querySelector("#stopDialog [value=cancel]").click()');
+  await until(() => js('!document.querySelector("#stopDialog").open'));
+  assert.equal(await js('stopSending||stopped'), false);
 
   // Connection split control: keyboard, focus, endpoint, progress and responsive bounds.
   await js('document.querySelector("#bConnectionMenu").focus()');
@@ -287,12 +310,16 @@ try {
   // Stop is available without a listener and during finish; failed transport is
   // not acknowledged as a stopped server, and repeated clicks share one request.
   await js('S.currentWork=null;listening=false;S.finishPending=true;renderHeader();window.stopApi=api;window.stopCalls=[];api=async(p,b)=>{stopCalls.push(p);return new Promise((resolve,reject)=>{window.rejectStop=reject})};document.querySelector("#bStop").click();document.querySelector("#bStop").click()');
+  assert.deepEqual(await js('stopCalls'), []);
+  assert.equal(await js('document.activeElement.id'), "stopNo");
+  await js('document.querySelector("#stopDialog [value=yes]").click()');
+  await until(() => js('stopSending'));
   assert.deepEqual(await js('stopCalls'), ["/api/control/stop"]);
   assert.equal(await js('document.querySelector("#bStop").getAttribute("aria-busy")'), "true");
   await js('rejectStop(new Error("Stop rejected"))'); await until(() => js('!stopSending'));
   assert.equal(await js('stopped'), false);
   assert.equal(await js('document.querySelector("#bStop").disabled'), false);
-  await js('api=stopApi;drafts.keep="Unsent draft";window.retainedAction=enqueueLocal("discuss",{id:"root",message:"Retained before Stop",conversationId:"main"}).actionId;document.querySelector("#bStop").click()');
+  await js('api=stopApi;drafts.keep="Unsent draft";window.retainedAction=enqueueLocal("discuss",{id:"root",message:"Retained before Stop",conversationId:"main"}).actionId;stopMap(true)');
   await until(() => js('stopped&&!stopSending'));
   assert.equal(await js('drafts.keep'), "Unsent draft");
   assert.equal(await js('document.querySelector("#bStop").disabled'), true);
@@ -327,7 +354,27 @@ try {
   await until(async () => (await api("state")).actionQueue.actions.some(a => a.id === retainedAction));
   assert.equal(await js('drafts["d:"+chatKey("root")]'), "Keep this stopped draft");
   assert.equal(await js('document.querySelector("#bStop").disabled'), false);
-  console.log("Current work and Stop browser checks passed");
+  // Enter activates the default No: pause processing and keep the HTTP server.
+  await js('api=resumeApi;document.querySelector("#bStop").click()');
+  assert.equal(await js('document.activeElement.id'), "stopNo");
+  await cdp("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await cdp("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await until(() => js('stopped&&!stopSending'));
+  assert.equal(await js('offline'), false);
+  assert.equal((await api("hub")).paused, true);
+  assert.equal(server.exitCode, null);
+  assert.match(await js('document.querySelector("#conn").textContent'), /сервер работает/);
+  assert.equal(await js('document.querySelector("#bStop").disabled'), false);
+  await js('window.stopBeforeReload=true');
+  await cdp("Page.reload");
+  await until(() => js('!window.stopBeforeReload&&typeof loaded!=="undefined"&&loaded&&stopped'));
+  assert.equal(await js('offline'), false);
+  assert.match(await js('document.querySelector("#conn").textContent'), /сервер работает/);
+  // The user can later choose Yes on the paused but readable map.
+  await js('document.querySelector("#bStop").click();document.querySelector("#stopDialog [value=yes]").click()');
+  await until(() => server.exitCode !== null);
+  await assert.rejects(fetch(url, { signal: AbortSignal.timeout(1000) }));
+  console.log("Current work, Stop confirmation/default No, recovery and Yes shutdown browser checks passed");
 } finally {
   // Close Chromium normally so its profile-owning subprocesses exit on Windows.
   if (ws?.readyState === WebSocket.OPEN) {

@@ -609,8 +609,14 @@
   "Вписывать видимые карточки в экран, как при двойном клике по свободному месту.": "Fit visible cards to the screen, like double-clicking empty space.",
   "Некорректный режим центрирования": "Invalid centering mode",
   "Объяснение оценки": "Grade explanation",
-  "Остановить обработку и сервер, сохранив карту": "Stop processing and the server, preserving the map",
   "Карта остановлена. Продолжите её в менеджере карт.": "Map stopped. Resume it in the boards Hub.",
   "Карта сохранена. Сервер остановлен. Продолжите карту в менеджере карт.": "Map saved. Server stopped. Resume the map in the boards Hub.",
-  "Карта сохранена и обработка заблокирована. Остановка процесса агента не подтверждена. Проверьте её в менеджере карт.": "Map saved and processing blocked. Agent process shutdown is unconfirmed. Check it in the boards Hub."
+  "Карта сохранена и обработка заблокирована. Остановка процесса агента не подтверждена. Проверьте её в менеджере карт.": "Map saved and processing blocked. Agent process shutdown is unconfirmed. Check it in the boards Hub.",
+  "Остановить обработку карты": "Stop map processing",
+  "Остановить сервер?": "Stop the server?",
+  "Обработка карты будет остановлена. Если оставить сервер включённым, карту можно будет просматривать.": "Map processing will stop. Keeping the server running lets you view the map.",
+  "Да": "Yes",
+  "Нет": "No",
+  "Обработка остановлена. Карта сохранена, сервер работает.": "Processing stopped. Map saved, server running.",
+  "Папка карты перемещена. Выберите остановку сервера.": "The map folder was moved. Choose to stop the server."
 }

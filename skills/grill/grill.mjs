@@ -2030,7 +2030,7 @@ ${S.notes || "—"}
         const processing = processingWindow(S, executableActions(S));
         rest.processingStatus = processing?.remainingSeconds ? { until: processing.until, remainingSeconds: processing.remainingSeconds } : null;
         rest.contextStats = S.contextStats || { recent: [], totals: {} };
-        return send(res, 200, { ...rest, sessionTransfer: transferStatus(), sessionUsage: await readUsage(), sessionHint: sessionHint(), failedKnowledgeFinish: !!failedKnowledge()?.resume.finishPending, knowledgePending: knowledgeJob ? { stage: knowledgeJob.stage, reason: knowledgeJob.reason } : failedKnowledge() ? { stage: "blocked", reason: failedKnowledge().resume.reason } : null, coverage: coverage(), mapKey: createHash("sha256").update(process.platform === "win32" ? DIR.toLowerCase() : DIR).digest("hex"), nodes: S.nodes.map(n => n.kind === "preview" ? preview.publicNode(n) : n.kind === "idea" ? { ...n, deleteBlocked: false } : n), name: NAME, localeRevision: revision(S.locale), specPending: specJob ? { stage: specJob.stage, waiting: specJob.waiting.length + (specJob.ideaWaiting?.length || 0) } : null, rereadPending: rereadJob ? { stage: rereadJob.stage, locked: false } : null, actionQueue: publicActions(), queueLength: queueLength(), listening: isListening(), currentWork: currentWork ? { type: currentWork.type } : null });
+        return send(res, 200, { ...rest, sessionTransfer: transferStatus(), sessionUsage: await readUsage(), sessionHint: sessionHint(), failedKnowledgeFinish: !!failedKnowledge()?.resume.finishPending, knowledgePending: knowledgeJob ? { stage: knowledgeJob.stage, reason: knowledgeJob.reason } : failedKnowledge() ? { stage: "blocked", reason: failedKnowledge().resume.reason } : null, coverage: coverage(), mapKey: createHash("sha256").update(process.platform === "win32" ? DIR.toLowerCase() : DIR).digest("hex"), nodes: S.nodes.map(n => n.kind === "preview" ? preview.publicNode(n) : n.kind === "idea" ? { ...n, deleteBlocked: false } : n), name: NAME, localeRevision: revision(S.locale), specPending: specJob ? { stage: specJob.stage, waiting: specJob.waiting.length + (specJob.ideaWaiting?.length || 0) } : null, rereadPending: rereadJob ? { stage: rereadJob.stage, locked: false } : null, actionQueue: publicActions(), queueLength: queueLength(), stoppedLifecycle: lifecycle.managed && lifecycle.paused ? { boardId: board?.id, epoch: lifecycle.epoch, serverStopped: false } : null, listening: !lifecycle.paused && isListening(), currentWork: currentWork && !lifecycle.paused ? { type: currentWork.type } : null });
       }
       if (req.method === "GET" && p === "/api/actions") return send(res, 200, { actions: (url.searchParams.has("id") ? S.actions.filter(a => a.id === url.searchParams.get("id")) : S.actions).map(a => a.error ? { ...a, error: t(a.error) } : a), tasks: url.searchParams.has("id") ? [] : S.actionTasks || [], paused: S.actionPaused });
       if (req.method === "GET" && p === "/api/archive") return send(res, 200, { archive: S.archive });
@@ -2098,6 +2098,9 @@ ${S.notes || "—"}
         return send(res, 200, hubStatus());
       }
       if (p === "/api/control/stop" || p === "/api/hub/stop") {
+        if (p === "/api/control/stop" && b.stopServer !== undefined && typeof b.stopServer !== "boolean") throw [400, "stopServer must be a boolean"];
+        const stopServer = p === "/api/hub/stop" || b.stopServer !== false;
+        if (!stopServer && !fs.existsSync(DIR)) throw [409, "Папка карты перемещена. Выберите остановку сервера."];
         const managed = lifecycle.managed;
         // A renamed directory already carried the journal away: never recreate
         // the old path or copy stale in-memory state over the moved map.
@@ -2113,8 +2116,10 @@ ${S.notes || "—"}
           try { await stopFencedAgent(board.id, lifecycle.epoch); agentStopped = true; }
           catch { agentStopped = false; }
         }
-        send(res, 200, p === "/api/control/stop" ? { ok: true, fenced: true, agentStopped, boardId: board?.id, epoch: lifecycle.epoch } : hubStatus());
-        setTimeout(() => { try { fs.unlinkSync(INFO); } catch {} process.exit(0); }, 100); return;
+        if (!stopServer) stopping = false;
+        send(res, 200, p === "/api/control/stop" ? { ok: true, fenced: true, agentStopped, serverStopped: stopServer, boardId: board?.id, epoch: lifecycle.epoch } : hubStatus());
+        if (stopServer) setTimeout(() => { try { fs.unlinkSync(INFO); } catch {} process.exit(0); }, 100);
+        return;
       }
       if (p === "/api/transfer") {
         const owner = clean(req.headers["x-grill-owner"], 80), action = clean(b.action || "request", 20);
