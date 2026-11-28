@@ -75,7 +75,7 @@ try {
   assert.equal(await js(`!!document.querySelector('[data-id="${id}"]')`), true);
   assert.equal(await js(`!!document.querySelector('[data-id="${question.id}"]')`), true);
   assert.equal(await js("counts().gap"), 1); assert.equal(await js("counts().weak"), 1);
-  assert.equal(await js(`(()=>{get("${id}").status="gap";render();const old=centerNode;let centered;centerNode=id=>centered=id;focusFilter();centerNode=old;return centered})()`), id);
+  assert.equal(await js(`(()=>{get("${id}").status="gap";render();const old=fitMap;let fitted=0;fitMap=()=>fitted++;S.processing.autoCenter=false;focusFilter();S.processing.autoCenter=true;focusFilter();fitMap=old;return fitted})()`), 1);
   await menu(id); await click('[data-ctx="removeidea"]'); await click('[data-act="cancelideadelete"]'); assert.ok((await api("state")).nodes.some(n => n.id === id));
   await api("locale", { language: "ru" }); await cdp("Page.reload"); await until(() => js('typeof loaded!=="undefined"&&loaded&&document.documentElement.lang==="ru"'));
   await menu(id); assert.equal(await js('document.querySelector("[data-ctx=analyzeidea]").textContent'), "Разобрать идею");

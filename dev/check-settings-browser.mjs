@@ -44,9 +44,26 @@ try {
   await cdp("Page.navigate", { url }); await until(() => js("typeof loaded!=='undefined'&&loaded"));
   const output = fileURLToPath(new URL("../output/settings/", import.meta.url));
   fs.mkdirSync(output, { recursive: true });
+  const card = (await api("state")).nodes.find(n => n.kind === "q");
+  const verdict = "Домен и сервер уже есть. Укажите адрес домена, ОС сервера и ограничения по срокам.";
+  await api("answer", { id: card.id, answer: "Домен и сервер уже есть — укажу данные" });
+  const answer = await api("wait?timeout=5");
+  await api("apply", { type: "answer", id: card.id, token: answer.token, status: "weak", verdict, ancestors: [], coverage: { resolved: false, reason: "Missing details", sources: [], gaps: [{ gap: "Hosting details", questionIds: [card.id] }] } });
   for (const language of ["en", "ru"]) {
     await api("locale", { language }); await js("globalThis.settingsReloadMarker=1"); await cdp("Page.reload");
     await until(() => js(`typeof settingsReloadMarker==="undefined"&&typeof loaded!=="undefined"&&loaded&&document.documentElement.lang==="${language}"`));
+    await js(`openPanel({mode:"node",id:${JSON.stringify(card.id)},tab:"discuss"})`);
+    await input("#fMsg", "Existing draft");
+    await click('[data-tab="answer"]');
+    const beforeDiscuss = (await api("actions")).actions.length;
+    await click('[data-act="discuss-verdict"]');
+    assert.equal(await js('panel.tab'), "discuss");
+    assert.equal(await js('document.querySelector("#fMsg").value'), "Existing draft");
+    assert.equal(await js('document.querySelector("[data-current-verdict] p").textContent'), verdict);
+    assert.equal((await api("actions")).actions.length, beforeDiscuss, "Opening discussion sends no synthetic input");
+    assert.equal((await api("state")).nodes.find(n => n.id === card.id).chat?.length || 0, 0);
+    const verdictShot = await cdp("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(path.join(output, `${language}-verdict-discussion.png`), Buffer.from(verdictShot.data, "base64"));
     await click("#bSpecMenu");
     assert.equal(await js('document.querySelector("#specMenu").lastElementChild.id'), "bSettings");
     await click("#bSettings");
@@ -70,6 +87,13 @@ try {
       const bg = await js('getComputedStyle(document.body).backgroundColor');
       assert.equal(bg, theme === "light" ? "rgb(233, 237, 241)" : theme === "blue" ? "rgb(16, 31, 56)" : "rgb(14, 19, 26)");
     }
+    // Closing and reopening a drawer during save must not strand disabled controls.
+    await js('globalThis.originalSettingsApi=api;api=(route,body)=>route==="/api/settings"?new Promise((resolve,reject)=>setTimeout(()=>originalSettingsApi(route,body).then(resolve,reject),350)):originalSettingsApi(route,body)');
+    await click('[data-act="save-settings"]');
+    await click('[data-act="close"]'); await click("#bSpecMenu"); await click("#bSettings");
+    await until(() => js('!processingSaving'));
+    assert.equal(await js('document.querySelector("#processingDelay").disabled'), false);
+    await js('api=originalSettingsApi');
     // Keep the unsaved draft and show an inline error on rejected settings.
     await js('globalThis.originalSettingsApi=api;api=(route,body)=>route==="/api/settings"?Promise.reject(new Error("Fixture rejection")):originalSettingsApi(route,body)');
     await input("#processingDelay", "30"); await click('[data-act="save-settings"]');
@@ -105,6 +129,11 @@ try {
     await click("#bSpecMenu"); await click("#bSettings");
     assert.equal(await js('document.querySelector("#processingDelay").value'), "30");
   }
+  await js(`openPanel({mode:"node",id:${JSON.stringify(card.id)},tab:"answer"})`);
+  await click('[data-act="discuss-verdict"]'); await input("#fMsg", "Please reconsider the hosting details"); await click('[data-act="discuss"]');
+  await until(async () => (await api("actions")).actions.some(a => a.route === "/api/discuss"));
+  const discussion = (await api("actions")).actions.find(a => a.route === "/api/discuss");
+  assert.equal(discussion.body.quote, verdict); assert.equal(discussion.body.about, "verdict");
   console.log("Settings browser checks passed: EN/RU, range keyboard, drafts, errors, persistence, themes, 390/1280px");
 } finally {
   if (ws?.readyState === WebSocket.OPEN) {

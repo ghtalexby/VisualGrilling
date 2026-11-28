@@ -140,3 +140,5 @@ The arrow next to Check connection offers **Continue in a new session** for Code
 Settings is the last entry in the Summary / Knowledge files dropdown. Its 0–30 second slider delays new answer/chat processing until submissions pause; 0 keeps immediate delivery. Inputs remain visible and durable while waiting. Settings also select automatic reread after the last open card or explicit reread only, and a system, light, dark or blue theme. All settings are saved per map; correction checks and active work continue independently.
 
 Settings also offer filter auto-centering: fit the currently visible map like double-clicking empty space, or preserve pan and zoom when disabled.
+
+A graded answer offers Discuss beside Change answer. It opens discussion with the existing agent verdict visible as a quoted grade explanation and focuses the message field. Opening it sends nothing and creates no synthetic chat history; the next submitted message includes the verdict quote through the existing discussion contract.

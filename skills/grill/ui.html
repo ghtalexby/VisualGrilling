@@ -291,6 +291,8 @@ label.fl{display:flex;flex-direction:column;gap:6px}
 .queue-item.grouped{border-top:0;border-left:2px solid var(--accent);padding-left:12px}
 #queueNotice{font-size:12px;color:var(--muted)}
 #panel select{display:block;width:100%;min-height:44px;margin:8px 0 20px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);font:inherit}
+.verdict-context{margin:16px 0;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px}
+.verdict-context p{white-space:pre-wrap;margin:8px 0}
 .processing-check{display:flex;align-items:flex-start;gap:8px}
 .processing-check input{width:18px;height:18px;flex:none;margin:2px 0;accent-color:var(--accent)}
 .processing-label{display:flex;justify-content:space-between;gap:16px;margin-top:24px}
@@ -956,7 +958,7 @@ function nodePanel(n){
     if(ch.length)b+=`<h3>Подвопросы</h3><div class="sublist">${ch.map(c=>`<button class="subq s-${vis(c)}" data-open="${c.id}"><span>${esc(c.q)}</span><span class="pill">${c.pending?"Разбор":STATUS[c.status]}</span></button>`).join("")}</div>`;
     else if(n.status==="ok")b+=`<p class="why">Ветка закрыта, копать глубже не нужно.</p>`;
     if(confirmReset)b+=`<div class="warn"><span>Новый ответ заменит текущий. Агент пересмотрит связи ветки, сохранит актуальные вопросы и может удалить устаревшие решения. Затем он перечитает всю карту: другие ветки тоже могут измениться, новые действия сохранятся в очереди.</span><div class="row"><button class="btn small primary" data-act="edit">Ответить заново</button><button class="btn small" data-act="noreset">Отмена</button></div></div>`;
-    else b+=`<div class="row"><button class="btn small" data-act="reset">Изменить ответ</button></div>`;
+    else b+=`<div class="row"><button class="btn small" data-act="reset">Изменить ответ</button>${n.verdict?'<button class="btn small" data-act="discuss-verdict">Обсудить</button>':""}</div>`;
     const nx=nextOpen();if(nx&&nx.id!==n.id)b+=`<div class="row"><button class="btn" data-open="${nx.id}">Следующий открытый вопрос →</button></div>`;
   }else{
     b+=S.rereadPending?.locked?`<div class="note">Карта перестраивается. Ответить можно будет после перечитывания, черновик сохранится.</div>`:waitNote();
@@ -987,7 +989,8 @@ function discussTab(n){
   if(busy)b+=working("Агент пишет ответ…");
   else if(n.discuss||chat.some(m=>m.queued&&!m.local))b+=`<div class="note">Сообщение в очереди. Можно дописать ещё — Агент ответит на всё сразу.</div>`;
   else if(!listening)b+=`<div class="note">Агент сейчас не слушает карту. Сообщение встанет в очередь и будет разобрано, когда вы напишете в терминале <code>продолжай грилинг</code>.</div>`;
-  if(panel.quote)b+=`<div class="qbox"><span>Обсуждаем — ${QLABEL[panel.quote.about].toLowerCase()}: «${esc(panel.quote.text)}»</span><button data-act="unquote" aria-label="Убрать цитату" title="Убрать цитату">×</button></div>`;
+  if(panel.quote?.about==="verdict")b+=`<div class="verdict-context msg claude" data-current-verdict><span class="who">Агент · Объяснение оценки</span><p>${esc(panel.quote.text)}</p><button class="btn small" data-act="unquote">Убрать цитату</button></div>`;
+  else if(panel.quote)b+=`<div class="qbox"><span>Обсуждаем — ${QLABEL[panel.quote.about].toLowerCase()}: «${esc(panel.quote.text)}»</span><button data-act="unquote" aria-label="Убрать цитату" title="Убрать цитату">×</button></div>`;
   const imgs=draftImages[chatKey(n.id)]||[];
   if(imgs.length)b+=`<div class="thumbs">${imgs.map((src,i)=>`<span class="thumb"><img src="${esc(src)}" alt="Картинка"><button data-act="unimage" data-i="${i}" aria-label="Убрать картинку" title="Убрать картинку">×</button></span>`).join("")}</div>`;
   b+=`<label class="fl">Сообщение<textarea id="fMsg" rows="3" maxlength="2000" placeholder="Например: что именно спрашивается? почему мой ответ слабый?">${esc(drafts["d:"+chatKey(n.id)]??"")}</textarea></label>`;
@@ -1515,13 +1518,17 @@ $("#panel").addEventListener("click",async e=>{
     case "chatreset":{const id=panel.id;panel.confirmChat=false;clearError();
       api("/api/chatreset",{id,conversationId:id==="root"?projectConversation:undefined}).then(()=>{delete draftQuotes[id];if(panel&&panel.id===id)panel.quote=null;return poll(true)},err=>{showError(err.message);renderPanel()});break}
     case "unquote":delete draftQuotes[panel.id];panel.quote=null;renderPanel();{const f=$("#fMsg");if(f)f.focus()}break;
+    case "discuss-verdict":{
+      const n=get(panel.id);if(!n?.verdict)break;
+      panel.tab="discuss";panel.quote={about:"verdict",text:n.verdict};draftQuotes[n.id]=panel.quote;
+      renderPanel(true);const field=$("#fMsg");field?.focus({preventScroll:true});field?.scrollIntoView({block:"nearest"});break}
     case "save-settings":{
       if(processingSaving)return;
       const target=panel,value=processingDraft??S.processing?.delaySeconds??0,autoReread=autoRereadDraft??S.processing?.autoReread??true,theme=themeDraft??S.processing?.theme??"system",autoCenter=autoCenterDraft??S.processing?.autoCenter??false;
       processingSaving=true;processingError="";target.saved=false;renderPanel();
       try{const result=await api("/api/settings",{delaySeconds:value,autoReread,theme,autoCenter});S.processing=result.processing;processingDraft=null;autoRereadDraft=null;themeDraft=null;autoCenterDraft=null;target.saved=true;await poll(true)}
       catch(error){processingError=error.message}
-      finally{processingSaving=false;if(panel===target)renderPanel()}
+      finally{processingSaving=false;if(panel?.mode==="settings")renderPanel()}
       break}
     case "cancel":{const a=S.actionQueue?.actions.filter(a=>a.type==="answer"&&a.target===panel.id&&a.status==="queued").at(-1);if(a)cancelQueued(a.id);else showQueue(true);break}
     case "reread":requestReread();break;

@@ -608,5 +608,6 @@
   "Навигация по карте": "Map navigation",
   "Центрировать схему при смене фильтра": "Center the map when changing filters",
   "Вписывать видимые карточки в экран, как при двойном клике по свободному месту.": "Fit visible cards to the screen, like double-clicking empty space.",
-  "Некорректный режим центрирования": "Invalid centering mode"
+  "Некорректный режим центрирования": "Invalid centering mode",
+  "Объяснение оценки": "Grade explanation"
 }
