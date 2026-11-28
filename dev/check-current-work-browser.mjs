@@ -292,7 +292,7 @@ try {
   await js('rejectStop(new Error("Stop rejected"))'); await until(() => js('!stopSending'));
   assert.equal(await js('stopped'), false);
   assert.equal(await js('document.querySelector("#bStop").disabled'), false);
-  await js('api=stopApi;drafts.keep="Unsent draft";document.querySelector("#bStop").click()');
+  await js('api=stopApi;drafts.keep="Unsent draft";window.retainedAction=enqueueLocal("discuss",{id:"root",message:"Retained before Stop",conversationId:"main"}).actionId;document.querySelector("#bStop").click()');
   await until(() => js('stopped&&!stopSending'));
   assert.equal(await js('drafts.keep'), "Unsent draft");
   assert.equal(await js('document.querySelector("#bStop").disabled'), true);
@@ -319,8 +319,12 @@ try {
   await js('poll=activePoll;poll(true)');
   assert.equal(await js('stopped'), true);
   await api("hub/claim", {});
+  await js('window.resumeApi=api;window.failResumeState=true;api=async(p,b)=>{if(p==="/api/state"&&failResumeState){failResumeState=false;throw new Error("Transient state failure")}return resumeApi(p,b)};poll(true)');
+  assert.equal(await js('stopped'), true, "Failed state read must retain recovery and its outbox restart");
   await js('poll(true)');
   await until(() => js('!stopped&&!offline'));
+  const retainedAction = await js('retainedAction');
+  await until(async () => (await api("state")).actionQueue.actions.some(a => a.id === retainedAction));
   assert.equal(await js('drafts["d:"+chatKey("root")]'), "Keep this stopped draft");
   assert.equal(await js('document.querySelector("#bStop").disabled'), false);
   console.log("Current work and Stop browser checks passed");

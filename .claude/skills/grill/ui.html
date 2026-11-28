@@ -1328,12 +1328,13 @@ async function poll(force){
     if(stopped){
       const hub=await api("/api/hub");
       if(stopSending||sequence<appliedPoll||hub.id!==stoppedBoard?.boardId||hub.paused||hub.epoch===stoppedBoard?.epoch)return;
-      stopped=false;resumed=true;
+      resumed=true;
     }
     const d=await api("/api/state");
-    if(sequence<appliedPoll||stopSending||stopped)return;
+    if(sequence<appliedPoll||stopSending||stopped&&!resumed)return;
     appliedPoll=sequence;
     if(d.localeRevision && d.localeRevision!==PAGE_LOCALE){location.reload();return}
+    if(resumed)stopped=false;
     const wasOffline=offline;offline=false;
     S.sessionUsage=d.sessionUsage;S.sessionHint=d.sessionHint;renderUsage();
     if(force||JSON.stringify(d.processingStatus)!==JSON.stringify(S.processingStatus)||d.version!==S.version||d.listening!==listening||wasOffline||!loaded||outbox.some(a=>a.accepted&&sequence>a.afterPoll)){
