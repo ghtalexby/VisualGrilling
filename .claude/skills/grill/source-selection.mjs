@@ -24,7 +24,17 @@ export function sourceSelection(project, map, { safe, atomic, locked, ignoredPat
     if (parts.some((part, i) => excluded(part, i > 0 && parts[0].toLowerCase() === "docs"))) return false;
     if (matchesSource(relative, ignoredPaths())) return false;
     const absolute = path.resolve(project, relative);
-    return key(absolute) !== key(maps) && !key(absolute).startsWith(key(maps + path.sep));
+    if (key(maps) !== key(project)) return key(absolute) !== key(maps) && !key(absolute).startsWith(key(maps + path.sep));
+    // Older/custom layouts put maps beside authored project files. Exclude actual
+    // map directories, not every child of the project root.
+    if (key(map) !== key(project) && (key(absolute) === key(map) || key(absolute).startsWith(key(map + path.sep)))) return false;
+    const first = path.join(project, parts[0]);
+    let info;
+    try { info = fs.lstatSync(first); } catch (error) { if (error.code !== "ENOENT") throw error; }
+    if (info?.isDirectory() && ["state.json", "knowledge-sources.json"].some(name => fs.existsSync(path.join(first, name)))) return false;
+    const legacy = fs.existsSync(path.join(project, "state.json")) || key(map) === key(project);
+    const runtimeNames = ["state.json", "state.before-reread.json", "server.json", "session.md", "inbox.json", "report.md", "knowledge-sources.json", "knowledge-index.json", "knowledge-agent-index.json", "images", "hub-lifecycle.json", "agent-connection.json", "board.json"];
+    return !legacy || !runtimeNames.includes(key(parts[0]));
   }
   function stat(relative) {
     if (!validSourcePath(relative) || !allowed(relative)) fail("Источник исключён из анализа");

@@ -168,7 +168,8 @@ export function knowledge(project, maps, map = path.join(project, ".grill")) {
       const priority = entry => !relative && (entry.name.toLowerCase() === "docs" || entry.isFile() && /\.(md|mdx|rst|txt)$/i.test(entry.name)) ? 0 : 1;
       for (const entry of entries.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name))) {
         if (exhausted) break;
-        if (entry.isSymbolicLink()) { if (roots) warnings.push(`${relative ? relative + "/" : ""}${entry.name}: символическая ссылка пропущена`); continue; }
+        // Explicit roots were validated above; incidental links remain excluded.
+        if (entry.isSymbolicLink()) continue;
         const rel = relative ? `${relative}/${entry.name}` : entry.name;
         const inDocs = relative.toLowerCase() === "docs" || relative.toLowerCase().startsWith("docs/");
         if (entry.isDirectory() && (path.resolve(dir, entry.name) === maps || excludedDirectories.has(entry.name.toLowerCase()) || !inDocs && generatedDirectories.has(entry.name.toLowerCase()))) continue;

@@ -122,7 +122,32 @@ try {
   try {
     fs.symlinkSync(path.join(cwd, "import"), path.join(cwd, "linked"), "junction");
     assert.throws(() => store.sources.set(selected(["linked/"]), selected([])), /обычные/);
+    fs.symlinkSync(path.join(cwd, "import"), path.join(cwd, "docs/ignored-link"), "junction");
+    fs.writeFileSync(path.join(cwd, ".grill/knowledge-ignore.json"), JSON.stringify(["docs/ignored-link/"]));
+    store.sources.set(selected(["docs/"]), selected([]));
+    const linkedIndex = store.index();
+    assert.deepEqual(linkedIndex.warnings, []);
+    store.commit([], [], linkedIndex.documentsRevision);
+    fs.mkdirSync(path.join(cwd, "replaced"));
+    store.sources.set(selected(["replaced/"]), selected(["docs/"]));
+    fs.rmdirSync(path.join(cwd, "replaced"));
+    fs.symlinkSync(path.join(cwd, "import"), path.join(cwd, "replaced"), "junction");
+    assert.ok(store.index().warnings.some(w => w.includes("replaced/")), "Explicit roots replaced by links remain incomplete");
   } catch (e) { if (!["EPERM", "EACCES"].includes(e.code)) throw e; }
+  // Preserve older layouts with --dir equal to the project, including unnamed maps.
+  const oldMap = path.join(cwd, "old-map"); fs.mkdirSync(oldMap);
+  const oldStore = knowledge(cwd, cwd, oldMap);
+  oldStore.sources.prepare("Legacy layout");
+  assert.ok(oldStore.sources.browse().entries.some(e => e.path === "README.md"));
+  assert.ok(!oldStore.sources.browse().entries.some(e => e.path === "old-map/"));
+  oldStore.sources.set(selected(["README.md"]), oldStore.sources.get());
+  assert.ok(oldStore.index().documents.some(d => d.path === "README.md"));
+  const unnamed = knowledge(cwd, cwd, cwd);
+  unnamed.sources.set(selected(["README.md"]), null);
+  assert.ok(unnamed.sources.browse().entries.some(e => e.path === "README.md"));
+  assert.ok(!unnamed.sources.browse().entries.some(e => e.path === "old-map/"));
+  assert.ok(!unnamed.sources.browse().entries.some(e => e.path === "knowledge-sources.json"));
+  assert.ok(unnamed.index().documents.some(d => d.path === "README.md"));
   console.log("source selection checks passed");
 } finally {
   await stop().catch(() => { server?.kill(); });
