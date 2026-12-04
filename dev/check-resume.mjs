@@ -93,6 +93,27 @@ try {
   await assert.rejects(play, /устарела|изменилось/); assert.equal(launched, 0);
   assert.equal((await api("hub")).epoch, lease.epoch);
   await controller.close(); controller = null;
+  controller = createHubController({ dataDir: home, nodePath: process.execPath }, { adapter: {
+    getState: () => null, probeBinding: async () => { throw new Error("Explicit session must not be probed for relaunch"); },
+    startOwned: async () => { throw new Error("Duplicate launch"); }, close: async () => {}
+  } });
+  const laterPlay = await controller.command("play", { boardId: lease.id });
+  assert.equal(laterPlay.board.threadId, one); assert.equal((await api("hub")).epoch, lease.epoch);
+  await controller.close(); controller = null;
+  // Failed Play cleanup must not stop a newer user lease admitted during launch.
+  await stop();
+  let inLaunch, failLaunch;
+  const launching = new Promise(r => inLaunch = r), failure = new Promise(r => failLaunch = r);
+  controller = createHubController({ dataDir: home, nodePath: process.execPath }, { adapter: {
+    getState: () => null, probeBinding: async () => ({ status: "absent" }),
+    startOwned: async () => { inLaunch(); await failure; throw new Error("Launch failed"); },
+    stop: async () => ({ stopped: true }), close: async () => {}
+  } });
+  const failedPlay = controller.command("play", { boardId: lease.id });
+  await launching; paused = await stop(); lease = await resume(paused.epoch); failLaunch();
+  await assert.rejects(failedPlay, /устарела|изменилось/);
+  assert.equal((await api("hub")).epoch, lease.epoch); assert.equal((await api("hub")).paused, false);
+  await controller.close(); controller = null;
   assert.equal((await api("state")).nodes.find(n => n.id === id).answer, "Retain this evidence");
   console.log("Resume: live/cold launch, preserved evidence, epoch/owner fencing, binding failure, competing consumer/server and Hub race passed");
 } finally {

@@ -159,6 +159,8 @@ export function createHubController(config, options = {}) {
   async function play(id) {
     const record = board(id);
     let status = await startServer(record);
+    // A user-owned launch stays with that session even before its first wait.
+    if (!status.hub.paused && status.hub.origin === "session") return { board: await observe(record) };
     const existing = adapter.getState(id);
     const savedBefore = read(metadataFile(id));
     const current = existing && !status.hub.paused && existing.epoch === status.hub.epoch && (!status.hub.attached || status.hub.attached === existing.threadId);

@@ -103,6 +103,8 @@ Exercise grading `gap`, `ok`, and `verify`, discussion, more questions, finish, 
 
 ## Standalone checks
 
+- `node dev/check-resume.mjs`: explicit stopped-map CLI resumption without Hub, live/cold servers, preserved evidence, epoch/owner rejection, binding failure, server singleton and concurrent Hub claim. Uses disposable maps and a fake binding, never a model.
+
 - `node dev/check-current-work-browser.mjs`: Chromium checks for the split spec/summary control, independent navigation during generation, read-only Summary, knowledge recovery in Knowledge files, keyboard behavior, responsive placement and agent status. Set `GRILL_SPEC_SCREENSHOT_DIR` to capture desktop/mobile light/dark screenshots.
 
   Spec admission checks hold the request open to verify immediate Sending feedback and animation, duplicate-click protection, independent menu access, reduced motion, transition to queued work, and recovery after rejection.

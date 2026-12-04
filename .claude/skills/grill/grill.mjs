@@ -2093,7 +2093,7 @@ ${S.notes || "—"}
         // Explicit user resumption is a new lease, never a refresh of worker credentials.
         supersedeTransfer();
         S.sessionOwner = owner; save();
-        const nextLifecycle = { managed: true, paused: false, epoch: randomUUID(), attached: owner };
+        const nextLifecycle = { managed: true, paused: false, epoch: randomUUID(), attached: owner, origin: "session" };
         atomicWrite(lifecycleFile, JSON.stringify(nextLifecycle));
         lifecycle = nextLifecycle;
         return send(res, 200, hubStatus());
