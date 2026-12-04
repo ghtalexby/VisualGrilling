@@ -172,7 +172,7 @@ export function knowledge(project, maps, map = path.join(project, ".grill")) {
         if (entry.isSymbolicLink()) continue;
         const rel = relative ? `${relative}/${entry.name}` : entry.name;
         const inDocs = relative.toLowerCase() === "docs" || relative.toLowerCase().startsWith("docs/");
-        if (entry.isDirectory() && (path.resolve(dir, entry.name) === maps || excludedDirectories.has(entry.name.toLowerCase()) || !inDocs && generatedDirectories.has(entry.name.toLowerCase()))) continue;
+        if (entry.isDirectory() && (pathKey(path.resolve(dir, entry.name)) === pathKey(maps) || excludedDirectories.has(entry.name.toLowerCase()) || !inDocs && generatedDirectories.has(entry.name.toLowerCase()))) continue;
         if (matchesIgnore(entry.isDirectory() ? rel + "/" : rel, ignored)) continue;
         if (++visited > 10000) {
           warnings.push(`Индекс неполный: предел 10000 объектов при обходе ${relative || "."}; исключите ненужные каталоги в файлах знаний`);

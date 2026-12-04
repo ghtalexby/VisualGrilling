@@ -117,6 +117,16 @@ try {
     store.sources.set(selected([]), selected(["DOCS/"]));
     assert.throws(() => store.sources.set(selected(["docs./"]), selected([])), /Некорректный/);
     assert.throws(() => store.sources.set(selected(["docs /"]), selected([])), /Некорректный/);
+    const nestedMaps = path.join(cwd, "data/maps"), nestedMap = path.join(nestedMaps, "a");
+    fs.mkdirSync(nestedMap, { recursive: true });
+    fs.writeFileSync(path.join(nestedMap, "report.md"), "# Runtime artifact");
+    fs.writeFileSync(path.join(cwd, "data/auth.md"), "# Auth evidence");
+    const nestedStore = knowledge(cwd, nestedMaps, nestedMap);
+    nestedStore.sources.set(selected(["DATA/"]), null);
+    const nestedIndex = nestedStore.index();
+    assert.equal(nestedIndex.warnings.length, 0);
+    assert.ok(nestedIndex.documents.some(d => d.path.toLowerCase() === "data/auth.md"));
+    assert.ok(!nestedIndex.documents.some(d => d.path.toLowerCase().includes("data/maps/")), "Custom runtime tree stays excluded with differently cased ancestor roots");
   }
   // A selected directory replaced by a link must neither be followed nor look complete.
   try {
