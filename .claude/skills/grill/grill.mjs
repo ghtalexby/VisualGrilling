@@ -883,13 +883,15 @@ ${S.notes || "—"}
       if (i > 0) S.queue.unshift(...S.queue.splice(i, 1));
     }
     if (S.specJob && S.specJob.stage !== "refresh" && !S.specJob.waiting.length && S.specJob.ideaWaiting?.length) {
-      return deliver(ideaPayload(S.specJob.ideaWaiting[0], true));
+      const id = S.specJob.ideaWaiting[0];
+      try { return deliver(ideaPayload(id, true)); }
+      catch (error) { if (!activeActions(S).length) throw error; abandonAction(error[1] || error.message || String(error), S, { type: "idea", id, capturedForSpec: true }); save(); return takeEvent(); }
     }
     for (;;) {
       const i = S.queue.findIndex(e => e.type === "knowledge" ? rereadReady() && !S.rereadJob && S.knowledgeJob?.stage === "queued" : e.type === "finish" ? !S.knowledgeJob && rereadReady() && !S.rereadJob && !S.queue.some(x => !["finish", "knowledge"].includes(x.type)) : e.type === "discuss" ? !get(e.id)?.pending : e.type === "reread" ? rereadReady() : e.type === "idea" ? settled() && !rereadThinking() : e.type === "spec" ? S.specJob?.stage !== "refresh" && !S.specJob?.waiting.length && !S.specJob?.ideaWaiting?.length : true);
       if (i < 0) return null;
       const [e] = S.queue.splice(i, 1); let p;
-      try { p = payload(e); } catch (error) {
+      try { p = payload(e); if (p) return deliver(p); } catch (error) {
         if (activeActions(S).length || e.type === "followup") { abandonAction(error[1] || error.message || String(error), S, e); save(); advanceActions(); continue; }
         if (e.type === "knowledge") { S.knowledgeJob.stage = "blocked"; S.knowledgeResult = { status: "error", error: knowledgeError(error[1] || String(error)) }; save(); }
         else if (e.type === "discuss" && error[2] === "context-limit") {
@@ -906,7 +908,6 @@ ${S.notes || "—"}
         } else S.queue.splice(i, 0, e);
         throw error;
       }
-      if (p) return deliver(p);
     }
   }
   function recoverDeliveries() {

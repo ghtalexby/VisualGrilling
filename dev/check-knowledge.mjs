@@ -97,7 +97,7 @@ try {
     assert.ok(index.documents.some(d => d.path === "docs/target/README.md"));
     const expectedRevision = index.documentsRevision;
     denied = "private-empty";
-    assert.equal(store.index().documentsRevision, expectedRevision);
+    assert.notEqual(store.index().documentsRevision, expectedRevision);
     assert.throws(() => store.commit([], [], expectedRevision), /Документы изменились или недоступны/);
     assert.equal(fs.existsSync(path.join(maps, "knowledge-ops/pending.json")), false);
     denied = "private-docs";

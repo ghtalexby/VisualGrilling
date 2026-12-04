@@ -131,23 +131,33 @@ export function knowledge(project, maps) {
   }
   function scan(includePending = false) {
     const documents = [], warnings = [], mapList = [], files = [], directories = [], ignored = ignoredPaths();
-    let visited = 0;
+    let visited = 0, exhausted = false;
     function walk(relative, depth = 0) {
+      if (exhausted) return;
       if (depth > 12) { warnings.push(`Depth limit: ${relative}`); return; }
       const dir = relative ? path.join(project, relative) : project;
       let entries;
       try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
       catch (e) { warnings.push(`${relative || "."}: ${e.code || "Error"}: ${e.message}`); return; }
-      for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      // Read top-level documentation before large data trees consume the scan budget.
+      const priority = entry => !relative && (entry.name.toLowerCase() === "docs" || entry.isFile() && /\.(md|mdx|rst|txt)$/i.test(entry.name)) ? 0 : 1;
+      for (const entry of entries.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name))) {
+        if (exhausted) break;
         if (entry.isSymbolicLink()) continue;
         const rel = relative ? `${relative}/${entry.name}` : entry.name;
         const inDocs = relative.toLowerCase() === "docs" || relative.toLowerCase().startsWith("docs/");
         if (entry.isDirectory() && (path.resolve(dir, entry.name) === maps || excludedDirectories.has(entry.name.toLowerCase()) || !inDocs && generatedDirectories.has(entry.name.toLowerCase()))) continue;
         if (matchesIgnore(entry.isDirectory() ? rel + "/" : rel, ignored)) continue;
-        if (++visited > 10000) fail("Индекс превышает 10000 объектов; сузьте документацию проекта");
+        if (++visited > 10000) {
+          warnings.push(`Индекс неполный: предел 10000 объектов при обходе ${relative || "."}; исключите ненужные каталоги в файлах знаний`);
+          exhausted = true; break;
+        }
         if (entry.isDirectory()) { directories.push(rel + "/"); walk(rel, depth + 1); }
         else if (entry.isFile() && /\.(md|mdx|rst|txt)$/i.test(entry.name)) {
-          if (documents.length >= 1000) fail("Индекс превышает 1000 документов");
+          if (files.length >= 1000) {
+            warnings.push(`Индекс неполный: предел 1000 документов при обходе ${relative || "."}; исключите ненужные каталоги в файлах знаний`);
+            exhausted = true; break;
+          }
           const candidate = { path: rel }; files.push(candidate);
           try {
             const item = read(rel), lines = item.text.split(/\r?\n/);
@@ -195,7 +205,7 @@ export function knowledge(project, maps) {
     }
     if (includePending && fs.existsSync(path.join(runtime, "pending.json"))) warnings.push("Незавершённая запись знаний: повторите сохранение в исходной карте");
     const content = { schema: 1, documents, maps: mapList, warnings, ignored, files, directories };
-    const result = { ...content, revision: digest(JSON.stringify(content)), documentsRevision: digest(JSON.stringify({ documents, ignored })) };
+    const result = { ...content, revision: digest(JSON.stringify(content)), documentsRevision: digest(JSON.stringify({ documents, ignored, warnings })) };
     atomic(safe(project, ".grill/knowledge-index.json", true), JSON.stringify(result, null, 2));
     atomic(safe(project, ".grill/knowledge-agent-index.json", true), JSON.stringify(agentIndex(result)));
     return result;

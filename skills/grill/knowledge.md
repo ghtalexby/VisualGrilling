@@ -54,3 +54,5 @@ User-selected file exclusions are stored in the shared knowledge index's `ignore
 Exclusion entries ending in `/` cover the whole directory subtree, including future files. Other entries match exact files. Apply this rule to manual reads as well as indexed context.
 
 Use the compact navigation index for selection; retrieve `knowledge.fullIndex` only when source/link inventories are needed. Read selected authoritative files in full and preserve every exclusion/warning.
+
+Scan-budget warnings mean the index is incomplete. Ordinary events still work; report missing evidence and use Knowledge files to exclude irrelevant data directories. Saving remains blocked until warnings are resolved or the user explicitly skips saving at finish.
