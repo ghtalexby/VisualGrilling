@@ -8,6 +8,14 @@ This flow is independent of `finish`: UI/CLI `spec` â†’ durable action journal â
 
 ## Components
 
+New-map preparation uses a single bounded read-only source scout before init,
+or a disclosed inline fallback if host agents are unavailable. The primary
+session saves a per-map source policy through `source-selection.mjs` and the
+knowledge API. `knowledge.mjs` traverses selected paths and shared managed
+knowledge, writing map-local indexes. Existing maps without a policy retain the
+legacy scan. Policy changes invalidate delivered evidence. The server never
+starts this scout; all event processing remains in the primary session.
+
 ```text
 Browser (ui.html)                  grill.mjs serve                   Codex / Claude Code
 poll GET /api/state  <---1.2s---    S in memory <-> state.json

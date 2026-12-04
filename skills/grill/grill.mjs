@@ -14,6 +14,7 @@
 //   node grill.mjs apply [--rearm] < {"type":"answer"|"discuss"|"question"|"idea"|"more"|"reread"|"finish"|"spec"|"notes", ...}   send agent's result to the map
 //   node grill.mjs apply --file result.json --token expected [--rearm]   apply a local result without printing it
 //   node grill.mjs knowledge [--compact] | knowledge-import | knowledge-retry | knowledge-skip | spec-migrate
+//   node grill.mjs sources [--prepare --topic text | --browse --path dir/ | --file selection.json]
 //   node grill.mjs config                                       print active session configuration
 //   node grill.mjs spec                                         request an implementation plan
 //   node grill.mjs transfer [--status | --prepare | --claim | --error message] [--id request]
@@ -164,7 +165,7 @@ async function serve() {
   S.specOwner ||= randomUUID();
   S.specFile ||= `docs/vgril/specs/grill-${NAME || "legacy"}.md`;
   S.knowledgeSession ||= randomUUID();
-  const memory = knowledge(process.cwd(), BASE);
+  const memory = knowledge(process.cwd(), BASE, DIR);
   try { memory.index(); } catch (e) { S.knowledgeResult = { status: "error", error: knowledgeError(e) }; }
   S.queue = Array.isArray(S.queue) ? S.queue : [];
   let actionsEnabled = !S.queue.length && !S.actions.some(a => ["queued", "running"].includes(a.status));
@@ -402,7 +403,7 @@ ${S.notes || "—"}
   function knowledgeContext() {
     try {
       const index = memory.index();
-      return { index: path.join(process.cwd(), ".grill/knowledge-agent-index.json"), fullIndex: path.join(process.cwd(), ".grill/knowledge-index.json"), revision: index.revision, documents: index.documents.length, maps: index.maps.length, warnings: index.warnings };
+      return { ...memory.indexPaths(), revision: index.revision, documents: index.documents.length, maps: index.maps.length, warnings: index.warnings };
     } catch (e) { return { error: e.message }; }
   }
   function applyKnowledge(b) {
@@ -2021,6 +2022,7 @@ ${S.notes || "—"}
           return file ? `${file.path}: ${t(file.error)}` : t(w);
         }) });
       }
+      if (req.method === "GET" && p === "/api/knowledge-sources") return send(res, 200, memory.sources.get());
       if (req.method === "GET" && p === "/api/knowledge-document") { const requested = url.searchParams.get("path"); if (!memory.index().documents.some(d => d.path === requested)) throw [404, "Документ не найден в индексе"]; return send(res, 200, memory.read(requested)); }
       if (req.method === "GET" && p === "/api/maps") return send(res, 200, { maps: (await listMaps()).map(m => ({ ...m, current: m.name === NAME })) });
       if (req.method === "GET" && p === "/api/state") {
@@ -2198,6 +2200,10 @@ ${S.notes || "—"}
         try { return send(res, 200, memory.setIgnored(b.path, b.ignored)); }
         catch (e) { throw [400, e.message]; }
       }
+      if (p === "/api/knowledge-sources") {
+        try { const selection = memory.sources.set(b.selection, b.expected); return send(res, 200, { ok: true, selection }); }
+        catch (e) { throw [400, e.message]; }
+      }
       if (p === "/api/monitor") {
         if (b.action === "stop") { closeStats(); monitor = null; return send(res, 200, monitorStatus()); }
         if (transferring()) throw [409, "Запрошен переход в новую сессию. Прочитайте session-transfer.md."];
@@ -2257,6 +2263,7 @@ ${S.notes || "—"}
       }
       if (["/api/locale", "/api/discuss/read", "/api/conversations", "/api/knowledge-retry", "/api/knowledge-skip"].includes(p)) return actionRoute(p, b, res);
       if (p === "/api/init") {
+        if (memory.sources.get()?.status === "pending") throw [409, "Сначала завершите выбор источников карты"];
         if (S.sessionTransfer) throw [409, "Нельзя заново инициализировать переданную карту."];
         if (monitor) throw [409, "Перед инициализацией остановите монитор"];
         const roots = (Array.isArray(b.questions) ? b.questions : []).slice(0, 8);
@@ -2578,6 +2585,18 @@ const commands = {
   discuss: async () => console.log(await api("POST", "/api/discuss", await stdinJSON())),
   "spec-migrate": async () => console.log(await api("POST", "/api/spec-migrate", {})),
   knowledge: async () => { const body = await api("GET", "/api/knowledge"); console.log(has("compact") ? JSON.stringify(agentIndex(JSON.parse(body))) : body); },
+  sources: async () => {
+    if (has("file")) {
+      const file = opt("file", "");
+      if (!file || fs.statSync(file).size > 200000) throw new Error("Файл выбора источников слишком большой");
+      return console.log(await api("POST", "/api/knowledge-sources", JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""))));
+    }
+    if (has("prepare") || has("browse")) {
+      fs.mkdirSync(DIR, { recursive: true });
+      const memory = knowledge(process.cwd(), BASE, DIR);
+      console.log(JSON.stringify(has("prepare") ? memory.sources.prepare(opt("topic", "")) : memory.sources.browse(opt("path", ""))));
+    } else console.log(await api("GET", "/api/knowledge-sources"));
+  },
   "knowledge-import": async () => console.log(await api("POST", "/api/knowledge-import", {})),
   "knowledge-retry": async () => console.log(await api("POST", "/api/knowledge-retry", {})),
   "knowledge-skip": async () => console.log(await api("POST", "/api/knowledge-skip", {})),
@@ -2634,5 +2653,5 @@ const commands = {
     if (await alive()) { await api("POST", "/api/stop", {}); for (let i = 0; i < 20 && await alive(); i++) await new Promise(r => setTimeout(r, 150)); }
     console.log("Сервер карты остановлен. Карта сохранена в " + STATE); },
 };
-if (!commands[cmd]) { console.error("Команды: start | init | wait | watch | monitor | transfer | apply | spec | reread | discuss | state | node | branch | index [--questions] | search | related | status | report | stop | list | config | knowledge | knowledge-import | knowledge-retry | knowledge-skip | spec-migrate | serve"); process.exit(1); }
+if (!commands[cmd]) { console.error("Команды: start | init | wait | watch | monitor | transfer | apply | spec | reread | discuss | state | node | branch | index [--questions] | search | related | status | report | stop | list | config | sources | knowledge | knowledge-import | knowledge-retry | knowledge-skip | spec-migrate | serve"); process.exit(1); }
 commands[cmd]().catch(e => { console.error(e && e.message || e); process.exit(1); });

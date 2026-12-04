@@ -36,7 +36,7 @@ Optional `recommendation:{option,reason}` needs an exact option and project-spec
 
 ## Context selection
 
-After launch start, run `G knowledge --compact`. Events refresh its absolute index path, revision, document/map counts and warnings. Read the compact index, select documents by topic, read current contents and primary sources; inspect code separately. Preserve ignored paths; report warnings. Use `knowledge.fullIndex` only for provenance/import investigations; missing context is not a complete save.
+Run `G knowledge --compact` after startup selection. Read the event's index and selected primary evidence, including code; honor `ignored` and `selection`, and report warnings. Unselected is not absent. Extend scope between deliveries per [source-scout.md](source-scout.md), without another scout. `knowledge.fullIndex` is for provenance/import; missing context blocks saving.
 
 Cwd bounds knowledge; `--dir` selects storage. `docs/vgril/` is shared knowledge. Never publish, commit or push it without user instruction.
 

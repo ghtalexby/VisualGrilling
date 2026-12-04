@@ -82,6 +82,7 @@ header{background:var(--surface);border-bottom:1px solid var(--line);padding:10p
 .knowledge-file .btn{flex:none}
 .knowledge-views{margin:20px 0 12px}.knowledge-views .btn{flex:1}
 #knowledgeSearch{width:100%;box-sizing:border-box;margin:8px 0 12px;padding:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px}
+#knowledgeSourcePaths{width:100%;box-sizing:border-box;min-height:120px;margin:8px 0 12px;padding:10px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;resize:vertical}
 .knowledge-folder-toggle{width:30px;padding:4px!important}
 .knowledge-folder-spacer{width:30px;flex:none}
 .knowledge-file-error{color:var(--gap);font-size:13px;margin-top:4px}
@@ -347,6 +348,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&
 let knowledgeIndex=null,knowledgeDocument=null,knowledgeExpanded=false,knowledgeLoad=0;
 let knowledgeFiles=null,knowledgeFilesError="",knowledgeFilesBusy=false,knowledgeFilesIgnored=false;
 let knowledgeFilesView="directories";
+let knowledgeSourceDraft=null;
 const knowledgeSearch={directories:"",files:""},knowledgeFolders=new Set();
 function knowledgeFileRows(){
   const directories=knowledgeFilesView==="directories",query=knowledgeSearch[knowledgeFilesView].trim().toLowerCase();
@@ -371,7 +373,18 @@ function settingsPanel(){
   return{head:"Настройки",body:`<h2>Обработка ответов и сообщений</h2><p class="why">Настройка действует только для этой карты. Уже начатый разбор продолжается.</p><label class="processing-label" for="processingDelay">Пауза перед обработкой <output id="processingValue" for="processingDelay">${value} с</output></label><input id="processingDelay" type="range" min="0" max="30" step="1" value="${value}" aria-describedby="processingHint" ${processingSaving?"disabled":""}><div class="processing-range" aria-hidden="true"><span>0 с</span><span>30 с</span></div><p id="processingHint">${processingHint(value)}</p><p class="why">Каждый новый отправленный ответ или сообщение запускает отсчёт заново.</p><h2>Перечитывание карты</h2><label for="autoReread">После закрытия последней карточки</label><select id="autoReread" ${processingSaving?"disabled":""}><option value="auto" ${autoReread?"selected":""}>Перечитывать автоматически</option><option value="manual" ${!autoReread?"selected":""}>Только по кнопке «Перечитать»</option></select><p class="why">Проверки после исправления ответов сохраняются в обоих режимах.</p><h2>Навигация по карте</h2><label class="processing-check"><input id="autoCenter" type="checkbox" ${autoCenter?"checked":""} ${processingSaving?"disabled":""}> Центрировать схему при смене фильтра</label><p class="why">Вписывать видимые карточки в экран, как при двойном клике по свободному месту.</p><h2>Оформление</h2><label for="mapTheme">Тема карты</label><select id="mapTheme" ${processingSaving?"disabled":""}>${[["system","Системная"],["light","Светлая"],["dark","Тёмная"],["blue","Синяя"]].map(([id,label])=>`<option value="${id}" ${theme===id?"selected":""}>${label}</option>`).join("")}</select><button class="btn" data-act="save-settings" ${processingSaving?"disabled":""}>${processingSaving?"Сохранение…":"Сохранить"}</button>${processingError?`<p class="err" role="alert">${esc(processingError)}</p>`:""}${panel.saved?'<p role="status">Настройки сохранены</p>':""}`};
 }
 function knowledgeFilesPanel(){
-  let body=`<p class="why">Текстовые документы проекта, доступные для анализа. Исключения действуют для всех карт проекта. Файлы на диске сохраняются.</p><div class="row knowledge-file-tabs"><button class="btn" data-act="files-active" aria-pressed="${!knowledgeFilesIgnored}">В анализе · ${knowledgeFiles?.files.length??0}</button><button class="btn" data-act="files-ignored" aria-pressed="${knowledgeFilesIgnored}">Игнорируемые · ${knowledgeFiles?.ignored.length??0}</button><button class="btn" data-act="files-refresh" ${knowledgeFilesBusy?"disabled":""}>Обновить</button></div>`;
+  let body=`<p class="why">Текстовые документы проекта, доступные для анализа. Исключения действуют для всех карт проекта. Файлы на диске сохраняются.</p>`;
+  if(knowledgeFiles){
+    const selection=knowledgeFiles.selection;
+    body+=`<h3>Источники этой карты</h3><p class="why">Выбор действует только для этой карты. Общие знания остаются доступны. Вне выбранных путей могут быть другие полезные материалы.</p>`;
+    if(selection?.topic)body+=`<p>${esc(selection.topic)}</p>`;
+    if(selection?.status==="pending")body+=`<p role="status">Агент выбирает источники. Индексация проекта ещё не началась.</p>`;
+    else if(!selection)body+=`<p class="why">Выбор не задан: используется общий обход проекта.</p>`;
+    if(selection?.roots.length)body+=`<details><summary>Выбранные пути · ${selection.roots.length}</summary>${selection.roots.map(r=>`<p class="why"><strong>${esc(r.path)}</strong><br>${esc(r.reason)}</p>`).join("")}</details>`;
+    if(knowledgeSourceDraft)body+=`<label for="knowledgeSourcePaths">Пути для анализа</label><p class="why" id="knowledgeSourceHelp">Один путь от корня проекта на строку. Каталоги заканчиваются слешем. Пустой список оставляет только общие знания.</p><textarea id="knowledgeSourcePaths" aria-describedby="knowledgeSourceHelp" ${knowledgeFilesBusy?"disabled":""}>${esc(knowledgeSourceDraft.paths)}</textarea><div class="row"><button class="btn" data-act="sources-save" ${knowledgeFilesBusy?"disabled":""}>Сохранить выбор</button><button class="btn" data-act="sources-cancel" ${knowledgeFilesBusy?"disabled":""}>Отмена</button></div>`;
+    else body+=`<p><button class="btn" data-act="sources-edit" ${knowledgeFilesBusy?"disabled":""}>Изменить источники карты</button></p>`;
+  }
+  body+=`<div class="row knowledge-file-tabs"><button class="btn" data-act="files-active" aria-pressed="${!knowledgeFilesIgnored}">В анализе · ${knowledgeFiles?.files.length??0}</button><button class="btn" data-act="files-ignored" aria-pressed="${knowledgeFilesIgnored}">Игнорируемые · ${knowledgeFiles?.ignored.length??0}</button><button class="btn" data-act="files-refresh" ${knowledgeFilesBusy?"disabled":""}>Обновить</button></div>`;
   if(S.knowledgeResult?.error)body+=`<p class="err">${esc(S.knowledgeResult.error)}</p>`;
   if(S.knowledgePending?.stage==="blocked")body+=`<div class="row"><button class="btn" data-act="knowledge-retry">Повторить сохранение знаний</button>${S.finishPending||S.failedKnowledgeFinish?`<button class="btn" data-act="knowledge-skip">Завершить без сохранения знаний</button>`:""}</div>`;
   if(knowledgeFilesBusy)body+=`<p role="status">Загрузка…</p>`;
@@ -390,6 +403,19 @@ async function refreshKnowledgeFiles(change){
   finally{knowledgeFilesBusy=false;if(panel?.mode==="files")renderPanel()}
 }
 document.addEventListener("input",e=>{if(e.target.id==="knowledgeSearch"){knowledgeSearch[knowledgeFilesView]=e.target.value;$("#knowledgeFileRows").innerHTML=knowledgeFileRows()}});
+document.addEventListener("input",e=>{if(e.target.id==="knowledgeSourcePaths"&&knowledgeSourceDraft)knowledgeSourceDraft.paths=e.target.value});
+async function saveKnowledgeSources(){
+  if(knowledgeFilesBusy||!knowledgeSourceDraft)return;
+  const draft=knowledgeSourceDraft,expected=draft.expected;
+  knowledgeFilesBusy=true;knowledgeFilesError="";renderPanel();
+  try{
+    const roots=draft.paths.split(/\r?\n/).map(p=>p.trim()).filter(Boolean).map(path=>({path,reason:expected?.roots.find(r=>r.path===path)?.reason||"Выбрано пользователем"}));
+    await api("/api/knowledge-sources",{expected,selection:{status:"selected",topic:expected?.topic||S.brief||S.title||"",roots}});
+    knowledgeSourceDraft=null;knowledgeIndex=null;knowledgeDocument=null;
+    knowledgeFiles=await api("/api/knowledge");
+  }catch(e){knowledgeFilesError=e.message}
+  finally{knowledgeFilesBusy=false;if(panel?.mode==="files")renderPanel()}
+}
 let S={nodes:[{id:"root",parentId:null,kind:"root"}],title:"",version:-1};
 let listening=false, offline=false, loaded=false, resumeSending=false, stopSending=false, stopped=false, stoppedBoard=null;
 let rereadSending=false;
@@ -1116,7 +1142,7 @@ function summaryPanel(){
 function panelSig(){
   if(!panel)return"";
   if(panel.mode==="settings")return JSON.stringify([S.processing,processingDraft,autoRereadDraft,themeDraft,autoCenterDraft,processingSaving,processingError,panel.saved]);
-  if(panel.mode==="files")return JSON.stringify([knowledgeFiles?.revision,knowledgeFilesError,knowledgeFilesBusy,knowledgeFilesIgnored,knowledgeFilesView,knowledgeSearch,S.knowledgePending,S.knowledgeResult,S.finishPending,S.failedKnowledgeFinish]);
+  if(panel.mode==="files")return JSON.stringify([knowledgeFiles?.revision,!!knowledgeSourceDraft,knowledgeFilesError,knowledgeFilesBusy,knowledgeFilesIgnored,knowledgeFilesView,knowledgeSearch,S.knowledgePending,S.knowledgeResult,S.finishPending,S.failedKnowledgeFinish]);
   if(panel.mode==="summary")return JSON.stringify([counts(),S.summary,knowledgeIndex?.revision,knowledgeDocument,S.knowledgePending,S.knowledgeResult,S.coverage,S.morePending,S.finishPending,S.finished,S.specPending,S.specUpdatedAt,S.specError,S.specFile,S.questionRequests,S.rereadPending,S.rereadResult,S.reevaluationError,listening,qs().map(n=>[n.id,n.status,!!n.pending])]);
   if(panel.mode==="ideaDraft")return JSON.stringify([S.rereadPending,listening]);
   if(panel.mode==="question")return JSON.stringify([S.questionRequests,S.nodes.find(n=>n.requestId===panel.requestId),!!get(panel.id),listening]);
@@ -1542,6 +1568,9 @@ $("#panel").addEventListener("click",async e=>{
     case "files-active":knowledgeFilesIgnored=false;renderPanel();break;
     case "files-ignored":knowledgeFilesIgnored=true;renderPanel();break;
     case "files-refresh":refreshKnowledgeFiles();break;
+    case "sources-edit":knowledgeSourceDraft={expected:knowledgeFiles.selection,paths:(knowledgeFiles.selection?.roots||[]).map(r=>r.path).join("\n")};renderPanel();$("#knowledgeSourcePaths").focus();break;
+    case "sources-cancel":knowledgeSourceDraft=null;renderPanel();break;
+    case "sources-save":saveKnowledgeSources();break;
     case "close":panel=null;render();renderPanel();break;
     case "answer":submitAnswer();break;
     case "explainquestion":{const n=get(panel.id);panel.tab="discuss";renderPanel();submitDiscuss({message:"Объясни вопрос простыми словами и укажи, какие сведения нужны для ответа.",quote:{about:"question",text:n.q}});break}

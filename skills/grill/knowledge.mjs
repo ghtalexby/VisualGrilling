@@ -1,4 +1,5 @@
 import { evidenceNode } from "./context.mjs";
+import { sourceSelection, matchesSource } from "./source-selection.mjs";
 // Project knowledge: editable Markdown, content versions and recoverable writes.
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +8,7 @@ import { execFileSync } from "node:child_process";
 
 export const digest = text => createHash("sha256").update(text).digest("hex");
 export const agentIndex = index => ({ schema: 1, revision: index.revision, documentsRevision: index.documentsRevision,
-  warnings: index.warnings, ignored: index.ignored,
+  warnings: index.warnings, ignored: index.ignored, selection: index.selection,
   documents: index.documents.map(({ path, version, headings, id, type, scope, status, error }) => ({ path, version, headings, ...(id ? { id, type, scope, status } : {}), ...(error ? { error } : {}) })) });
 const limit = 200000;
 const excludedDirectories = new Set([".git", ".grill", "node_modules", "examples"]);
@@ -21,7 +22,7 @@ const atomic = (file, text) => {
   try { fs.renameSync(tmp, file); } finally { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); }
 };
 
-export function knowledge(project, maps) {
+export function knowledge(project, maps, map = path.join(project, ".grill")) {
   project = path.resolve(project); maps = path.resolve(maps);
   const runtime = path.join(project, ".grill", "knowledge-ops");
   const pathKey = relative => process.platform === "win32" ? relative.toLowerCase() : relative;
@@ -36,6 +37,12 @@ export function knowledge(project, maps) {
   }
   const matchesIgnore = (relative, rules) => rules.some(p => p.endsWith("/") ? pathKey(relative).startsWith(pathKey(p)) : pathKey(p) === pathKey(relative));
   const isIgnored = relative => matchesIgnore(relative, ignoredPaths());
+  const sources = sourceSelection(project, path.resolve(map), { safe, atomic, locked, ignoredPaths, maps,
+    excluded: (name, inDocs) => excludedDirectories.has(name.toLowerCase()) || !inDocs && generatedDirectories.has(name.toLowerCase()) });
+  const indexPaths = () => {
+    const root = sources.get() ? path.resolve(map) : path.join(project, ".grill");
+    return { index: path.join(root, "knowledge-agent-index.json"), fullIndex: path.join(root, "knowledge-index.json") };
+  };
   // All generated destinations are fixed or restricted relative paths. Never follow links.
   function safe(root, relative, create = false) {
     if (!relative || relative.includes("\\") || relative.split("/").some(p => !p || p === "." || p === ".." || /[:\x00-\x1f]/.test(p))) fail("Недопустимый путь знаний");
@@ -131,19 +138,37 @@ export function knowledge(project, maps) {
   }
   function scan(includePending = false) {
     const documents = [], warnings = [], mapList = [], files = [], directories = [], ignored = ignoredPaths();
+    const selection = sources.get();
+    // Shared managed records remain visible for identity/provenance checks across maps.
+    const roots = selection ? [...selection.roots.map(r => r.path), "docs/vgril/"] : null;
+    if (selection?.status === "pending") warnings.push("Выбор источников карты ещё не завершён");
+    for (const root of selection?.roots || []) {
+      if (matchesIgnore(root.path, ignored)) continue;
+      try { sources.stat(root.path); } catch (error) { warnings.push(`${root.path}: ${error.message}`); }
+    }
     let visited = 0, exhausted = false;
     function walk(relative, depth = 0) {
       if (exhausted) return;
       if (depth > 12) { warnings.push(`Depth limit: ${relative}`); return; }
       const dir = relative ? path.join(project, relative) : project;
       let entries;
-      try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
+      try {
+        if (roots && (!relative || !matchesSource(relative + "/", roots))) {
+          // Navigate directly to selected children, without enumerating unrelated siblings.
+          const prefix = relative ? relative + "/" : "";
+          const names = [...new Map(roots.filter(p => pathKey(p).startsWith(pathKey(prefix))).map(p => p.slice(prefix.length).split("/")[0]).map(name => [pathKey(name), name])).values()];
+          entries = names.map(name => {
+            try { const stat = fs.lstatSync(path.join(dir, name)); return { name, isDirectory: () => stat.isDirectory(), isFile: () => stat.isFile(), isSymbolicLink: () => stat.isSymbolicLink() }; }
+            catch (error) { if (error.code !== "ENOENT" || !roots.includes(prefix + name + "/") || prefix + name + "/" !== "docs/vgril/") warnings.push(`${prefix + name}: ${error.code || error.message}`); return null; }
+          }).filter(Boolean);
+        } else entries = fs.readdirSync(dir, { withFileTypes: true });
+      }
       catch (e) { warnings.push(`${relative || "."}: ${e.code || "Error"}: ${e.message}`); return; }
       // Read top-level documentation before large data trees consume the scan budget.
       const priority = entry => !relative && (entry.name.toLowerCase() === "docs" || entry.isFile() && /\.(md|mdx|rst|txt)$/i.test(entry.name)) ? 0 : 1;
       for (const entry of entries.sort((a, b) => priority(a) - priority(b) || a.name.localeCompare(b.name))) {
         if (exhausted) break;
-        if (entry.isSymbolicLink()) continue;
+        if (entry.isSymbolicLink()) { if (roots) warnings.push(`${relative ? relative + "/" : ""}${entry.name}: символическая ссылка пропущена`); continue; }
         const rel = relative ? `${relative}/${entry.name}` : entry.name;
         const inDocs = relative.toLowerCase() === "docs" || relative.toLowerCase().startsWith("docs/");
         if (entry.isDirectory() && (path.resolve(dir, entry.name) === maps || excludedDirectories.has(entry.name.toLowerCase()) || !inDocs && generatedDirectories.has(entry.name.toLowerCase()))) continue;
@@ -204,10 +229,11 @@ export function knowledge(project, maps) {
       } catch {}
     }
     if (includePending && fs.existsSync(path.join(runtime, "pending.json"))) warnings.push("Незавершённая запись знаний: повторите сохранение в исходной карте");
-    const content = { schema: 1, documents, maps: mapList, warnings, ignored, files, directories };
-    const result = { ...content, revision: digest(JSON.stringify(content)), documentsRevision: digest(JSON.stringify({ documents, ignored, warnings })) };
-    atomic(safe(project, ".grill/knowledge-index.json", true), JSON.stringify(result, null, 2));
-    atomic(safe(project, ".grill/knowledge-agent-index.json", true), JSON.stringify(agentIndex(result)));
+    const content = { schema: 1, documents, maps: mapList, warnings, ignored, files, directories, selection };
+    const result = { ...content, revision: digest(JSON.stringify(content)), documentsRevision: digest(JSON.stringify({ documents, ignored, warnings, selection })) };
+    const paths = indexPaths();
+    atomic(safe(path.dirname(paths.fullIndex), path.basename(paths.fullIndex), true), JSON.stringify(result, null, 2));
+    atomic(safe(path.dirname(paths.index), path.basename(paths.index), true), JSON.stringify(agentIndex(result)));
     return result;
   }
   // Never overwrite an editor's target. A journal and original backups survive interruption.
@@ -294,6 +320,7 @@ export function knowledge(project, maps) {
             const node = state.nodes?.find(n => n.id === source.card);
             if (!node || JSON.stringify(node) !== source.snapshot || digest(source.snapshot) !== source.version) fail("Архивный источник изменился");
           } else {
+            if (navigation.selection && !matchesSource(source.path, [...navigation.selection.roots.map(r => r.path), "docs/vgril/"])) fail("Источник не выбран для этой карты");
             const document = read(source.path);
             if (document.version !== source.version || !document.text?.includes(source.snapshot)) fail("Источник документа изменился");
           }
@@ -335,5 +362,5 @@ export function knowledge(project, maps) {
       return { path: target, migrated: true, retained: state.specFile, version: digest(text) };
     });
   }
-  return { index, setIgnored, read, parse, edit, commit, author, safe, locked, reconcile, migrateSpec };
+  return { index, indexPaths, sources, setIgnored, read, parse, edit, commit, author, safe, locked, reconcile, migrateSpec };
 }

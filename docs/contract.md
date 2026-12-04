@@ -1,5 +1,35 @@
 # Contract: CLI, HTTP API, and formats
 
+## Startup source selection
+
+`sources --prepare --topic <text>` is an offline new-map command that persists
+`{status:"pending",topic,roots:[]}` in `<map>/knowledge-sources.json`. It reuses
+an existing policy and refuses an existing state without one. `sources --browse
+[--path directory/]` returns one directory's `{path,entries:[{path,kind}],
+truncated,inspected,ignored}`; at most 200 entries are inspected, no recursion or
+file contents. Exclusions, generated-directory policy, symlinks and the maps root
+are filtered. Truncation is explicit; known paths can be inspected directly.
+
+Protected `GET /api/knowledge-sources` / `sources` returns the policy or null.
+Protected `POST /api/knowledge-sources {expected,selection}` / `sources --file
+<json>` atomically replaces it under the project writer lock, only when `expected`
+equals the current normalized policy. It returns `{ok:true,selection}`. Selection
+is `{status:"selected",topic,roots:[{path,reason}]}`: topic <=3000 characters,
+<=100 unique roots, paths <=1000, nonempty reasons <=500. CLI input <=200000 bytes;
+normal HTTP limits also apply. Paths must exist, be relative, use `/`, and end in
+`/` for directories. No symlinks, traversal, excluded or runtime paths. Empty
+roots selects only shared `docs/vgril/`, still subject to user exclusions.
+
+`GET /api/knowledge` and its compact projection include `selection`. Selected
+maps write navigation to their own map directory and delivery `knowledge.index`
+and `fullIndex` point there; legacy maps retain project-level indexes. Scope
+participates in document and delivery revisions. Pending selection blocks init
+(409) and knowledge saving; ordinary errors never masquerade as an empty policy.
+Selection survives init/restart/continuation. There is no new event or model call
+inside the server. The one startup-only host scout is specified in
+[source-scout.md](../skills/grill/source-scout.md); simulators may keep legacy
+selection or explicitly supply deterministic selected roots.
+
 ## Durable user actions
 
 Mutating browser/CLI commands enter `actions` before affecting the map. The server acknowledges only after atomic state-file replacement. Supply `actionId` (1–80 ASCII letters, digits or hyphens) for safe retries; omitted IDs are generated for legacy clients. The same ID and bounded input return the original action, including after completion/restart; different input returns 409. All IDs, original bounded bodies, outcomes, superseded revisions and apply receipts are retained indefinitely. Once a discussion message is recorded, its journal body lists the stored image file names instead of the uploaded data; the request hash still identifies the original input. Admission returns `queued:true` for every accepted or replayed ID; `status` is the action's current state, so a replayed ID can report `running`, `done` or `cancelled`. Explicit init remains a destructive map reset.

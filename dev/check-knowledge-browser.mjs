@@ -143,6 +143,48 @@ try {
     await js('openPanel({mode:"summary"})');
     assert.match(await js('document.querySelector("#panel").textContent'), language === "en" ? /Knowledge saving skipped by the user/ : /Сохранение знаний пропущено пользователем/);
   }
+  fs.writeFileSync(path.join(cwd, "README.md"), "# Launch topic");
+  for (const language of ["en", "ru"]) {
+    await api("locale", { language }); await cdp("Page.reload");
+    await until(() => js(`typeof loaded!=="undefined"&&loaded&&document.documentElement.lang==="${language}"`));
+    const expected = await api("knowledge-sources");
+    await api("knowledge-sources", { expected, selection: { status: "selected", topic: "Authentication <script>window.injected=true</script>", roots: [{ path: "README.md", reason: "Project goals" }] } });
+    await click("#bSpecMenu"); await click("#bKnowledgeFiles");
+    await until(() => js('!knowledgeFilesBusy&&knowledgeFiles?.selection?.roots.length===1'));
+    assert.equal(await js("window.injected"), undefined);
+    await click('[data-act="sources-edit"]');
+    await input("#knowledgeSourcePaths", "README.md\nmissing.md");
+    await js("poll(true)");
+    assert.equal(await js('document.querySelector("#knowledgeSourcePaths").value'), "README.md\nmissing.md");
+    await click('[data-act="sources-save"]');
+    await until(() => js('!knowledgeFilesBusy&&!!knowledgeFilesError'));
+    assert.equal(await js('document.querySelector("#knowledgeSourcePaths").value'), "README.md\nmissing.md");
+    await input("#knowledgeSourcePaths", "README.md\ndocs/vgril/");
+    await click('[data-act="sources-save"]');
+    await until(() => js('!knowledgeFilesBusy&&!knowledgeSourceDraft&&knowledgeFiles.selection.roots.length===2'));
+    assert.equal((await api("knowledge-sources")).roots[0].reason, "Project goals");
+    await click('[data-act="sources-edit"]');
+    const previous = await api("knowledge-sources");
+    await api("knowledge-sources", { expected: previous, selection: { ...previous, topic: "Changed in another tab" } });
+    await click('[data-act="sources-save"]');
+    await until(() => js('!knowledgeFilesBusy&&!!knowledgeFilesError'));
+    assert.ok(await js("!!knowledgeSourceDraft"), "Conflict retains draft");
+    await click('[data-act="sources-cancel"]'); await click('[data-act="files-refresh"]');
+    await until(() => js('!knowledgeFilesBusy&&knowledgeFiles.selection.topic==="Changed in another tab"'));
+    await click('[data-act="sources-edit"]');
+    for (const width of [390, 1280]) {
+      await cdp("Emulation.setDeviceMetricsOverride", { width, height: 950, deviceScaleFactor: 1, mobile: false });
+      assert.equal(await js('document.querySelector("#panel .pb").scrollWidth<=document.querySelector("#panel .pb").clientWidth'), true);
+      if (process.env.GRILL_FILES_SCREENSHOT) {
+        const shot = await cdp("Page.captureScreenshot", { format: "png" });
+        fs.writeFileSync(process.env.GRILL_FILES_SCREENSHOT + `-${language}-sources-${width}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
+    await input("#knowledgeSourcePaths", ""); await click('[data-act="sources-save"]');
+    await until(() => js('!knowledgeFilesBusy&&!knowledgeSourceDraft&&knowledgeFiles.selection.roots.length===0'));
+    assert.ok(!(await api("knowledge")).documents.some(d => d.path === "README.md"));
+    await click('[data-act="close"]');
+  }
   console.log("Knowledge browser checks passed: documents, snapshots, link availability, retry, explicit skip, RU/EN");
 } finally {
   // Close Chromium normally so its profile-owning subprocesses exit on Windows.

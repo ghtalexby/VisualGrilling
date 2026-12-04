@@ -6,6 +6,11 @@ Read this file before handling `knowledge`, with the shared current-session proc
 
 Use the shared [shared context-selection rules](worker.md#context-selection).
 
+Honor the map's persisted source selection and project exclusions. Read the
+event-provided index path, which is map-local for selected maps. New document
+sources must be selected or shared managed knowledge; historical embedded sources
+remain intact. A pending selection is an error, never a no-op extraction.
+
 ## Extraction
 
 The server queues `knowledge` after successful rereads when the `knowledge.rereadThreshold` changed-answer threshold is met (default five), and always before finish. Its nodes include all current questions, historical cards, answers and discussions. Compare the full delivered evidence with existing knowledge and relevant external documents. Repeated evidence must update the existing stable ID, not create another entry. Reuse an existing document path even if the term's spelling changed.

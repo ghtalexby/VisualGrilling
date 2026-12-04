@@ -12,6 +12,42 @@ The index lists maps under the selected maps root and project Markdown/MDX/RST/t
 
 ## Analysis file exclusions
 
+New maps use [bounded startup source selection](../skills/grill/source-scout.md).
+Before start, `sources --prepare --topic ...` writes a pending policy in the
+selected map directory. One fresh read-only host agent explores bounded directory
+metadata and selected files, returning roots, reasons, evidence and limitations.
+The primary session saves the selection before init. No event handler launches a
+model; all grading remains in the primary session. Hosts without an agent tool
+use a disclosed bounded inline fallback. Existing maps retain their legacy scan
+until an explicit selection is saved; continuation never reruns selection.
+
+`<map>/knowledge-sources.json` stores `{status,topic,roots:[{path,reason}]}`.
+Selected maps have their own full/compact index files in that same directory;
+event metadata supplies the correct absolute paths. The project-wide filenames
+above remain the legacy fallback. Shared knowledge files, writer locks and user
+exclusions retain their project-wide ownership. Selected paths are traversed
+directly through their ancestors, without listing unrelated siblings. Code files
+can be selected for agent inspection but are not added to the text-document index.
+`docs/vgril/` remains included for cross-map identity/provenance checks, subject to
+user exclusions. Empty roots means shared knowledge only, never full-project scan.
+Pending selection produces an explicit warning and blocks init/knowledge commits.
+
+Knowledge files shows the map topic and reasons and offers Edit map sources.
+The editor accepts one project-relative path per line with `/` for directories;
+changes affect only this map. Existing reasons survive edits, new paths are marked
+as user selections. Save uses compare-and-swap against the policy captured when
+editing began; conflicts preserve the draft. Cancel editing and refresh before
+retrying a conflict. Removed, ignored, malformed or symlink paths cannot be added.
+Shared exclusion controls below retain their existing behavior for all maps.
+Selection changes invalidate active evidence, including knowledge saves. Extend
+sources between deliveries; an active event blocked by missing scope fails
+explicitly before extension and user retry. Unselected material is unexamined,
+never evidence of missing functionality. New document provenance must come from
+selected paths or shared knowledge; historical embedded sources remain preserved.
+
+Both full and compact indexes include `selection` (null for legacy). Selection
+participates in `documentsRevision` alongside documents, exclusions and warnings.
+
 The Knowledge files entry in the spec dropdown, after Summary opens a drawer with Included and Ignored filters, a left Directories tab and a right Files tab. Directories is a collapsible folder-only tree; Files lists full paths. Each tab retains its own case-insensitive name/path search. Search shows matching full paths independently of collapsed ancestors. Included lists discovered text documents, including unreadable/oversized files with their errors. Remove excludes a file or an entire directory subtree; Restore removes that exact exclusion rule. Nested explicit exclusions remain after restoring a parent. Neither action deletes a file. Refresh rescans the project. The existing extension/directory/traversal policy applies; this is a document inventory, not a source-code inventory.
 
 Project-relative exclusions persist in `.grill/knowledge-ignore.json`, shared by all maps and custom map roots. Ignored paths remain restorable even if the file disappears. Entries ending in `/` exclude a directory and all descendants, including future files, before enumeration. Other entries match exact files. They are skipped before reading, hashing, parsing or indexing, produce no size/read warnings, and cannot be read through the knowledge viewer or used as new knowledge sources/write targets. Existing embedded historical snapshots remain. Workers honor `index.ignored` during manual context selection too. Existing answers and already delivered context are not erased; use Reread or retry a failed finish explicitly after changing exclusions.

@@ -105,6 +105,15 @@ Exercise grading `gap`, `ok`, and `verify`, discussion, more questions, finish, 
 
 ## Standalone checks
 
+- `node dev/check-source-selection.mjs`: bounded discovery, pending/init guard,
+  direct traversal past a 10000-entry import, independent map indexes, shared
+  exclusions, path validation, compare-and-swap, stale results, CLI/API protection
+  and restart. Run knowledge, knowledge-limits, knowledge-browser, workers,
+  worker-cost, monitor, maps, actions, locale, spec and the disposable simulator
+  alongside it. Browser coverage includes source editing, errors, draft retention
+  and EN/RU narrow/wide screenshots. Real scout relevance and launch latency
+  require separate real-host acceptance; scripted checks do not establish savings.
+
 - `node dev/check-resume.mjs`: explicit stopped-map CLI resumption without Hub, live/cold servers, preserved evidence, epoch/owner rejection, binding failure, server singleton and concurrent Hub claim. Uses disposable maps and a fake binding, never a model.
 
 - `node dev/check-current-work-browser.mjs`: Chromium checks for the split spec/summary control, independent navigation during generation, read-only Summary, knowledge recovery in Knowledge files, keyboard behavior, responsive placement and agent status. Set `GRILL_SPEC_SCREENSHOT_DIR` to capture desktop/mobile light/dark screenshots.
