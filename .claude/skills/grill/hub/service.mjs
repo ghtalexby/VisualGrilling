@@ -124,7 +124,7 @@ export function createHubController(config, options = {}) {
   }
   async function call(record, status, route) {
     if (!status.url || status.server !== "running") throw new Error("Board server unavailable");
-    const response = await fetch(status.url + "api/hub/" + route, { method: "POST", headers: { "x-grill": "1", "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(5000) });
+    const response = await fetch(status.url + "api/hub/" + route, { method: "POST", headers: { "x-grill": "1", "content-type": "application/json" }, body: JSON.stringify({ expectedEpoch: status.hub?.epoch ?? null }), signal: AbortSignal.timeout(5000) });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || `Board command returned ${response.status}`);
     if (result.id !== record.id) throw new Error("Board server identity changed");
@@ -207,7 +207,8 @@ export function createHubController(config, options = {}) {
       if (availability.status === "available") await adapter.resume(binding, spec); else await adapter.startOwned(spec);
     } catch (error) {
       // A failed launch may already have submitted a turn. Fence before cleanup.
-      await call(record, status, "stop"); await adapter.stop(id); throw error;
+      try { await call(record, { ...status, hub }, "stop"); } finally { await adapter.stop(id); }
+      throw error;
     }
     return { board: await observe(record) };
   }

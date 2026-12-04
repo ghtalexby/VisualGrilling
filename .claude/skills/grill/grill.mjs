@@ -2,7 +2,7 @@
 // grill.mjs — local map server + CLI bridge between Claude Code and the grill map in the browser.
 // Node 18+, no dependencies.
 //
-//   node grill.mjs start [--port 4777] [--no-open] [--lang en|ru] [--locale file.json] [--continue]   start server, set language, open browser; --continue releases a finish boundary
+//   node grill.mjs start [--port 4777] [--no-open] [--lang en|ru] [--locale file.json] [--continue] [--resume-stopped]   start server, set language, open browser; --continue releases a finish boundary
 //   node grill.mjs init   < {"title","brief","arch","questions":[...]}   load the first questions
 //   node grill.mjs wait   [--timeout 280] [--inbox] [--inline]       block until the user does something
 //   node grill.mjs watch  [--timeout 280] [--max-wait 1800] [--inbox] [--inline] wait across timeouts for one event
@@ -40,9 +40,10 @@ import { previews } from "./preview.mjs";
 import { registerBoard, updateObservation } from "./hub/registry.mjs";
 import { stopFencedAgent } from "./hub/stop.mjs";
 import { sessionUsage } from "./usage.mjs";
+import { acquireServerLock } from "./server-lock.mjs";
 import { mapSettings, processingWindow } from "./processing.mjs";
 import { validateWorkerReuseSettings, validateWorkerContextAck } from "./worker-reuse.mjs";
-import { bindSession, requestResume, codexConnection, requestWake, requestTransfer, transferBinding, ResumeError } from "./connection.mjs";
+import { currentSessionBinding, writeSessionBinding, bindSession, requestResume, codexConnection, requestWake, requestTransfer, transferBinding, ResumeError } from "./connection.mjs";
 import { previewDocument } from "./preview-view.mjs";
 import { knowledge, digest, agentIndex } from "./knowledge.mjs";
 
@@ -106,6 +107,8 @@ async function doubleClickTime() {
 /* ============================== server ============================== */
 async function serve() {
   fs.mkdirSync(DIR, { recursive: true });
+  const releaseServerLock = acquireServerLock(DIR);
+  process.once("exit", releaseServerLock);
   const usageReader = sessionUsage(BASE, NAME);
   let latestUsage = null;
   const readUsage = async () => latestUsage = await usageReader();
@@ -2081,6 +2084,21 @@ ${S.notes || "—"}
       checkOwner();
       if (["/api/apply", "/api/wait", "/api/monitor", "/api/init", "/api/stop"].includes(p)) checkEpoch(req, b);
       if (stopping) throw [409, "Сервер останавливается"];
+      if (p === "/api/control/resume") {
+        const owner = req.headers["x-grill-owner"];
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(owner || "")) throw [409, "Для возобновления нужна текущая сессия Codex"];
+        if (!lifecycle.managed || !lifecycle.paused || b.epoch !== lifecycle.epoch) throw [409, "Карта уже запущена или остановка изменилась; не повторяйте возобновление автоматически"];
+        if (b.binding?.id !== owner || req.headers["x-grill-cli"] !== "1") throw [409, "Нужна связь с текущей сессией Codex из CLI"];
+        writeSessionBinding(BASE, NAME, b.binding);
+        // Explicit user resumption is a new lease, never a refresh of worker credentials.
+        supersedeTransfer();
+        S.sessionOwner = owner; save();
+        const nextLifecycle = { managed: true, paused: false, epoch: randomUUID(), attached: owner };
+        atomicWrite(lifecycleFile, JSON.stringify(nextLifecycle));
+        lifecycle = nextLifecycle;
+        return send(res, 200, hubStatus());
+      }
+      if (["/api/hub/claim", "/api/hub/stop"].includes(p) && Object.hasOwn(b, "expectedEpoch") && b.expectedEpoch !== lifecycle.epoch) throw [409, "Состояние карты изменилось; операция Hub устарела"];
       if (p === "/api/hub/claim") {
         if (!lifecycle.managed && (currentWork || waiters.length || monitor)) throw [409, "Сначала остановите существующего обработчика"];
         if (!lifecycle.managed || lifecycle.paused) {
@@ -2419,12 +2437,18 @@ function openBrowser(url) {
 }
 async function start() {
   const saved = readJSON(STATE);
-  if (saved?.sessionTransfer && (saved.sessionTransfer.phase !== "attached" || saved.sessionOwner !== process.env.CODEX_THREAD_ID)) throw new Error("Переход сессии: сначала выполните transfer --claim в новой сессии по session-transfer.md; старой сессии нельзя перепривязывать карту.");
+  const resumeStopped = has("resume-stopped");
+  if (resumeStopped && (!has("continue") || !/^[0-9a-f-]{36}$/i.test(process.env.CODEX_THREAD_ID || "") || opt("hub-epoch", process.env.GRILL_HUB_EPOCH))) throw new Error("Используйте --continue --resume-stopped из текущей сессии Codex без старой --hub-epoch/GRILL_HUB_EPOCH, только по явной просьбе пользователя.");
+  if (!resumeStopped && saved?.sessionTransfer && (saved.sessionTransfer.phase !== "attached" || saved.sessionOwner !== process.env.CODEX_THREAD_ID)) throw new Error("Переход сессии: сначала выполните transfer --claim в новой сессии по session-transfer.md; старой сессии нельзя перепривязывать карту.");
   const lifecycle = readJSON(path.join(DIR, "hub-lifecycle.json"));
-  if (lifecycle?.managed && (lifecycle.paused || lifecycle.epoch !== opt("hub-epoch", process.env.GRILL_HUB_EPOCH) || saved?.sessionOwner && saved.sessionOwner !== process.env.CODEX_THREAD_ID)) throw new Error("Продолжите карту через Play и используйте выданную эпоху; не перепривязывайте остановленную карту.");
-  bindSession(BASE, NAME);
+  if (resumeStopped && (!saved || !lifecycle?.managed || !lifecycle.paused)) throw new Error("--resume-stopped разрешён только для существующей остановленной карты; активного обработчика заменять нельзя.");
+  if (!resumeStopped && lifecycle?.managed && (lifecycle.paused || lifecycle.epoch !== opt("hub-epoch", process.env.GRILL_HUB_EPOCH) || saved?.sessionOwner && saved.sessionOwner !== process.env.CODEX_THREAD_ID)) throw new Error("Карта требует действующую эпоху. После явной просьбы пользователя возобновить остановленную карту используйте start --continue --resume-stopped в Codex; либо Play в Hub. Не возобновляйте автоматически после Stop.");
+  if (!resumeStopped) bindSession(BASE, NAME);
+  const resumeBinding = resumeStopped ? currentSessionBinding() : null;
+  if (resumeStopped && !resumeBinding) throw new Error("Не удалось подготовить связь с текущей сессией Codex");
   const selectedLocale = has("lang") || has("locale") ? requestedLocale() : null;
   let info = await alive();
+  const pausedEpoch = resumeStopped && info ? JSON.parse(await api("GET", "/api/hub")).epoch : null;
   if (!info) {
     config(false); // Report the exact config path/cause before detaching the server.
     fs.mkdirSync(DIR, { recursive: true });
@@ -2433,6 +2457,12 @@ async function start() {
     const ch = spawn(process.execPath, args, { detached: true, stdio: "ignore" }); ch.unref();
     for (let i = 0; i < 40 && !(info = await alive()); i++) await new Promise(r => setTimeout(r, 150));
     if (!info) { console.error("Не удалось запустить сервер карты. Попробуйте вручную: " + CLI("serve")); process.exit(1); }
+  }
+  if (resumeStopped) {
+    const epoch = pausedEpoch || JSON.parse(await api("GET", "/api/hub")).epoch;
+    const lease = JSON.parse(await api("POST", "/api/control/resume", { epoch, binding: resumeBinding }));
+    process.env.GRILL_HUB_EPOCH = lease.epoch;
+    console.log(JSON.stringify({ resumed: true, hubEpoch: lease.epoch, owner: lease.attached }));
   }
   const resumedState = JSON.parse(await api("GET", "/api/state"));
   // Only an explicit user continuation releases the finish boundary; recovery restarts keep late actions paused.

@@ -70,6 +70,11 @@ export function bindSession(base, name = null) {
     write(bindingFile(base, name), read(path.join(base, "claude-connection.json")) || {});
     return;
   }
+  const binding = currentSessionBinding();
+  if (binding) writeSessionBinding(base, name, binding);
+}
+
+export function currentSessionBinding() {
   const thread = process.env.CODEX_THREAD_ID;
   if (!UUID.test(thread || "")) return;
   const root = process.env.CODEX_MANAGED_PACKAGE_ROOT;
@@ -81,8 +86,12 @@ export function bindSession(base, name = null) {
     args = [];
   }
   if (!command) return;
-  fs.mkdirSync(base, { recursive: true });
-  write(bindingFile(base, name), { provider: "codex", id: thread, command, args, codexHome: path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), ".codex")) });
+  return { provider: "codex", id: thread, command, args, codexHome: path.resolve(process.env.CODEX_HOME || path.join(os.homedir(), ".codex")) };
+}
+
+export function writeSessionBinding(base, name, binding) {
+  if (binding?.provider !== "codex" || !UUID.test(binding.id || "") || typeof binding.command !== "string" || !path.isAbsolute(binding.command) || !Array.isArray(binding.args) || binding.args.length > 20 || binding.args.some(a => typeof a !== "string" || a.length > 4096) || typeof binding.codexHome !== "string" || !path.isAbsolute(binding.codexHome)) throw new ResumeError("Некорректная связь с текущей сессией Codex");
+  write(bindingFile(base, name), binding);
 }
 
 export async function requestResume(base, name) {
