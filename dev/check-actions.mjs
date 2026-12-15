@@ -233,7 +233,7 @@ try {
   await request("actions/retry", { id: multi.actionId });
   e = await wait(); assert.equal(e.type, "reevaluate");
   assert.deepEqual([...e.ids].sort(), [id, other].sort());
-  const assessments = e.ids.map(id => ({ id, status: "ok", verdict: "Confirmed" }));
+  const assessments = e.ids.map(id => ({ id, status: "ok", verdict: "Confirmed", coverage: { resolved: true, reason: "Both children answered", sources: [], gaps: [] } }));
   await request("apply", { type: "reevaluate", token: e.token, assessments: assessments.slice(1) }, 400);
   assert.equal((await state()).nodes.find(n => n.id === id).status, "weak");
   await request("apply", { type: "reevaluate", token: e.token, assessments });
