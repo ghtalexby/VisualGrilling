@@ -17,6 +17,13 @@ const rejects = (change, expression) => {
   change(result);
   assert.throws(() => check(event, [result]), expression);
 };
+const offered = { ...event, batch: [{ actionId: "action", id: "second" }] };
+const grouped = { ...answer, batch: [{ ...covered, ancestors: [], ...offered.batch[0] }] };
+check(offered, [grouped]);
+check(offered, [answer]);
+assert.throws(() => check(event, [grouped]), /batch/);
+assert.throws(() => check(offered, [{ ...grouped, batch: [{ ...grouped.batch[0], id: "other" }] }]), /batch/);
+assert.throws(() => check(offered, [{ ...grouped, branchChanges: {} }]), /dependency/);
 assert.deepEqual(check(event, [answer]), { ok: true, files: 1 });
 rejects(result => delete result.coverage.sources, /sources/);
 rejects(result => delete result.ancestors, /ancestors/);

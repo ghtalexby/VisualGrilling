@@ -104,6 +104,7 @@ async function end(child) { if (!child || child.exitCode !== null) return; const
 const THINK = { answer: 1900, discuss: 2200, finish: 1800 };
 function respond(e) {
   const cards = [...(e.context?.focus || []), ...(e.context?.related || [])], focus = cards.find(n => n.id === e.id);
+  // The scripted demo always takes the compatible single-answer path for optional batches.
   if (e.type === "answer") {
     const a = ANSWERS[focus.q]; assert.ok(a, "No scripted verdict for: " + focus.q);
     return { type: "answer", id: e.id, token: e.token, status: a.status, verdict: a.verdict, ancestors: [],

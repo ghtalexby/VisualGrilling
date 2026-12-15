@@ -71,7 +71,26 @@ export function validateResults(inbox, results, expected) {
       }
     }
     total += JSON.stringify(result).length;
-    if (result.type === "answer") grade(result, "answer", true, inbox.capturedForSpec === true);
+    if (result.type === "answer") {
+      grade(result, "answer", true, inbox.capturedForSpec === true);
+      if (result.batch !== undefined) {
+        const extra = list(result.batch, "batch");
+        if (inbox.capturedForSpec || !extra.length || extra.length > 2 || extra.length !== inbox.batch?.length) bad("batch.size");
+        const ids = new Set([inbox.id, ...inbox.batch.map(item => item.id)]);
+        for (const [i, item] of extra.entries()) {
+          const offered = inbox.batch[i];
+          if (!object(item) || item.actionId !== offered.actionId || item.id !== offered.id ||
+              Object.keys(item).some(key => !["actionId","id","status","verdict","coverage","ancestors","children","semantics"].includes(key))) bad("batch.identity");
+          grade(item, "batch", true);
+        }
+        for (const item of [result, ...extra]) {
+          if (item.branchChanges || item.newRoot || !Array.isArray(item.ancestors) || item.ancestors.length ||
+              item.coverage.sources.some(s => ids.has(s.id)) ||
+              item.coverage.gaps.some(g => g.questionIds.some(id => id !== item.id && ids.has(id))) ||
+              item.semantics?.relates?.some(r => ids.has(r.id))) bad("batch.dependency");
+        }
+      }
+    }
     if (result.type === "followup") grade(result, "followup");
     if (result.type === "discuss") {
       if (result.assessment !== undefined) grade(result.assessment, "assessment", true);

@@ -42,6 +42,46 @@ try {
   const review = (e, extra = {}) => request("apply", { type: "reread", token: e.token, audit: e.context.focus.filter(n => n.kind === "q").map(n => ({ id: n.id, action: extra.remove?.includes(n.id) ? "remove" : extra.merge?.some(m => m.ids.includes(n.id)) ? "merge" : "keep", reason: "Checked" })), ...extra });
   let [id, other] = await reset();
   {
+  const admit = async () => {
+    const ids = await reset();
+    for (const key of ids) await request("answer", { id: key, answer: "Choice " + key });
+    const delivery = await wait();
+    assert.deepEqual(delivery.batch.map(b => b.id), ids.slice(1));
+    const assessment = { status: "ok", verdict: "Supported", ancestors: [], coverage: { resolved: true, reason: "Checked", gaps: [], sources: [] } };
+    return { type: "answer", id: ids[0], token: delivery.token, ...assessment,
+      batch: delivery.batch.map(({ actionId, id }) => ({ actionId, id, ...assessment })) };
+  };
+  const result = await admit();
+  const invalid = structuredClone(result);
+  invalid.batch[1].semantics = { relates: [{ id: "unknown", kind: "depends" }] };
+  await request("apply", invalid, 400);
+  assert.deepEqual((await journal()).map(a => a.status), ["running", "queued", "queued"]);
+  assert.ok(!(await state()).nodes.some(n => n.answer));
+  const receipt = await request("apply", result);
+  assert.deepEqual(receipt.actionIds, (await journal()).map(a => a.id));
+  assert.ok((await journal()).every(a => a.status === "done"));
+  assert.deepEqual(await request("apply", result), receipt);
+  assert.ok((await state()).nodes.filter(n => n.kind === "q").every(n => n.answer === "Choice " + n.id && n.verdictHistory.length === 1));
+  const stale = await admit();
+  const target = stale.batch[0].actionId;
+  const plan = await request("actions/cancel", { id: target });
+  await request("actions/cancel", { id: target, confirmation: plan.confirmation });
+  await request("apply", stale, 400);
+  delete stale.batch;
+  await request("apply", stale);
+  const next = await wait();
+  assert.equal(next.id, (await journal())[2].body.id);
+  await grade(next);
+  const restart = await admit();
+  await stop(); await start();
+  await request("apply", restart, 409);
+  const recovered = await wait();
+  assert.notEqual(recovered.token, restart.token);
+  await request("apply", { ...restart, token: recovered.token });
+  assert.ok((await journal()).every(a => a.status === "done"));
+  [id, other] = await reset();
+  }
+  {
   const a = await request("answer", { id, answer: "A" });
   const b = await request("answer", { id, answer: "B" });
   const dependent = await request("spec", {});

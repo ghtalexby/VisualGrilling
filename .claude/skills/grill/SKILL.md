@@ -95,6 +95,12 @@ Tell the user in one localized line that the named map is open at its URL and th
 
 Question objects may include `recommendation:{option,reason}` with an exact existing option and a short project-specific reason (260 characters). Omit it when uncertain. This is visual guidance only.
 
+### Answer batches
+
+An answer event can offer up to two additional first answers in `batch`. Use one result when independent. Inspect each offered card, answer and shared title index. Apply the full answer, evidence, coverage and semantics rules separately. Never treat an offered answer as committed evidence. If the answers interact, require a new main question or restructuring, or evidence is uncertain, omit batch and grade only the primary answer.
+
+For a batch, submit the normal primary result with `ancestors:[]` and add `batch:[{actionId,id,status,verdict,coverage,ancestors:[],semantics,children}]` in exact offer order. Include all offered grades. Only the outer result has type, token and any hubEpoch. Keep links and sources independent across answers. On batch rejection 400, check the current token and send the primary grade alone. Never replay a committed transaction.
+
 For every delivered event, follow [worker.md](worker.md) and only the event file selected by its routing table.
 
 ## Map context commands

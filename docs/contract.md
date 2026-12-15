@@ -675,3 +675,9 @@ All server launches acquire a per-map lifetime lock before reading or mutating s
 ## Incremental knowledge delivery
 
 Successful non-import knowledge saves record evidence hashes and the expected document versions after writes. Repeat reread extraction can send changedIds, root, changed cards and connected branches in nodes, plus an index of the remaining cards. All source versions and exact server snapshots remain available. Any deletion, root change, changed document set, exclusions, selection, author or policy invalidates reuse. Import and finish always deliver full evidence. No knowledge action is skipped.
+
+## Optional first-answer batches
+
+A live answer event may include batch, an ordered list of up to two adjacent queued first answers on separate open root leaves. Each entry supplies actionId, id, question, answer and card. The shared question index remains available. The primary action alone is reserved. The additional actions stay cancellable. Revisions, unreleased debounce inputs, retries, previews and known dependencies exclude batching. No event fetch occurs during preparation.
+
+See [answer batches](../skills/grill/SKILL.md#answer-batches) for result fields. The file preflight and server require complete ordered grades and reject cross-answer coverage or links. The server rechecks the offer and applies the normal answer reducer to every entry in one transaction. A changed offer or invalid later grade returns 400 and leaves the primary available for single submission. Successful receipts and task history include all committed actionIds. The primary token identifies the whole transaction for replay and monitor completion. Omitting batch preserves ordinary single delivery. Recovery rechecks eligibility under a new token.

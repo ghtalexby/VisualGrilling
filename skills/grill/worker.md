@@ -1,6 +1,6 @@
 # Current-session event procedure
 
-`worker.md` is a compatibility filename. The primary session prepares/applies every event; no child agents or nested model processes.
+`worker.md` is a compatibility filename. One session, no delegation. Grade offers under SKILL.md#answer-batches.
 
 If present, copy `hubEpoch` unchanged into every result and `--hub-epoch <captured epoch>` into every CLI call, including notes. Stop on epoch rejection; never refresh it.
 

@@ -25,6 +25,7 @@
 // Every command takes [--dir .grill] [--name <name>]: the map lives in <dir>/<name>, or in <dir> itself without --name.
 
 import { knowledgeDelta, evidenceNode, reviewContext, deliveryNode as compactNode, focusedContext as contextProjection, branchIds, indexText, ranking, neighbours, vocabulary, applySemantics, validateDuplicates, reconcileLinks, validateLinks } from "./context.mjs";
+import { validateResults } from "./result-preflight.mjs";
 import { coverageResult, problemGrade } from "./followups.mjs";
 import { discussionResult, discussionParts } from "./discussion.mjs";
 import { actionRoutes, initializeActions, acceptAction, waitingActions, activeActions, executableActions, actionGroup, cancellation, cancelActions, archiveChanges } from "./actions.mjs";
@@ -737,6 +738,33 @@ ${S.notes || "—"}
     save(); pruneImages(); return { ok: true, added: children.length };
   }
 
+  // Only adjacent first answers to independent open root leaves can share work.
+  // Extra actions stay queued and cancellable until the original token commits.
+  function answerOffer(id) {
+    const running = activeActions(S), first = running[0];
+    if (running.length !== 1 || first.route !== "/api/answer" || first.body.id !== id ||
+        first.retryOf || first.resume || S.specJob || S.knowledgeJob || S.rereadJob ||
+        S.reevaluation || S.finishPending || S.queue.length || S.questionRequests.length) return [];
+    const eligible = n => n?.kind === "q" && n.status === "open" && n.parentId === "root" &&
+      !n.answer && !n.obsolete && !n.chat?.length && !n.conflictOf?.length && !n.relates?.length &&
+      !S.nodes.some(x => x.parentId === n.id || x.relates?.some(r => r.id === n.id) ||
+        x.conflictOf?.includes(n.id) || x.gapCoverage?.gaps?.some(g => g.questionIds.includes(n.id)));
+    if (!eligible(get(id)) || S.nodes.some(n => n.kind === "preview")) return [];
+    const offers = [], seen = new Set([id]), waiting = executableActions(S);
+    for (const a of waiting.slice(0, 2)) {
+      const n = get(a.body.id);
+      if (a.sequence !== first.sequence + offers.length + 1 || a.route !== "/api/answer" ||
+          a.retryOf || a.resume || a.dependencies.length || seen.has(a.body.id) || !eligible(n) || n.pending ||
+          S.processing.delaySeconds && a.sequence > (S.processingReleasedThrough || 0) ||
+          actionGroup(S, a).length !== 1) break;
+      const item = { actionId: a.id, id: n.id, question: n.q, answer: clean(a.body.answer, 3000), card: deliveryNode(n) };
+      if (!item.answer || JSON.stringify(item).length > 8000) break;
+      seen.add(n.id);
+      offers.push(item);
+    }
+    return offers;
+  }
+
   function payload(e) {
     if (e.type === "followup") return followupPayload(e.id);
     if (e.type === "knowledge") {
@@ -780,7 +808,8 @@ ${S.notes || "—"}
       const source = specLocked(n.id) ? S.specJob.gradingNodes || S.specJob.nodes : S.nodes;
       const branch = []; let parent = source.find(x => x.id === n.parentId);
       while (parent && parent.kind !== "root") { branch.unshift(parent); parent = source.find(x => x.id === parent.parentId); }
-      return { type: "answer", id: n.id, token: n.pending.token, question: n.q, why: n.why, area: n.area, level: depth(n), priority: rootOf(n).prio,
+      const batch = answerOffer(n.id);
+      return { type: "answer", ...(batch.length ? { batch } : {}), id: n.id, token: n.pending.token, question: n.q, why: n.why, area: n.area, level: depth(n), priority: rootOf(n).prio,
         answer: n.pending.answer, previousAnswer: n.answer || null, previews: preview.savedContext(n.id, source),
         ancestorIds: ancestorIds(source, n.id),
         context: { ...focusedContext(source, n.id, n.pending.answer, { titles: true }), ancestorIndex: indexText(source.filter(x => ancestorIds(source, n.id).includes(x.parentId) && !branchIds(source, n.id).has(x.id)), new Set(), false, false), ...(specLocked(n.id) ? { readToken: n.pending.token } : {}) }, capturedForSpec: !!specLocked(n.id),
@@ -847,7 +876,7 @@ ${S.notes || "—"}
     const size = value => value === undefined ? 0 : JSON.stringify(value).length;
     const sum = keys => keys.reduce((total, key) => total + size(p[key]), 0);
     const entry = { type: p.type, deliveryTraceId: p.deliveryTraceId, actionIds: p.actionIds, contextScope: p.contextScope, mapRevision: p.mapRevision, evidenceRevision: p.evidenceRevision, causes: p.causes, workerSessionIds: [], workerAttribution: "missing", usageDeltaStatus: "open", usageTreeComplete: latestUsage?.tree?.complete, at: Date.now(), characters: size(p),
-      focus: sum(["question", "why", "answer", "previousAnswer", "pendingAnswer", "verdict", "options", "branch", "branchSnapshot", "parent", "idea", "message", "messages", "history", "images", "previews"]) + size(p.context?.focus ?? p.context),
+      focus: sum(["batch", "question", "why", "answer", "previousAnswer", "pendingAnswer", "verdict", "options", "branch", "branchSnapshot", "parent", "idea", "message", "messages", "history", "images", "previews"]) + size(p.context?.focus ?? p.context),
       related: sum(["nodes", "ideas", "projectChat", "sources", "mainQuestions", "problems"]) + size(p.context?.related),
       index: size(p.context?.index) + size(p.context?.relatedIndex) + size(p.context?.relatedIds) + size(p.context?.questionTitles) + size(p.context?.ancestorIndex) + size(p.index), requests: 0,
       ...(latestUsage ? { usageStart: Object.fromEntries(usageFields.map(k => [k, latestUsage[k]])) } : {}) };
@@ -888,6 +917,7 @@ ${S.notes || "—"}
       Object.assign(p, { deliveryTraceId: randomUUID(), actionIds: activeActions(S).map(a => a.id), contextScope: p.capturedForSpec || p.type === "spec" ? "frozen" : "live", mapRevision: mapRevision(), evidenceRevision, causes: structuredClone(job?.causes || [{ kind: "unknown" }]) });
       (S.actionTasks ||= []).push({ deliveryTraceId: p.deliveryTraceId, contextScope: p.contextScope, mapRevision: p.mapRevision, evidenceRevision: p.evidenceRevision, causes: p.causes, workerSessionIds: [], workerAttribution: "missing", id: p.token, type: p.type, target: p.id, actionIds: activeActions(S).map(a => a.id), status: "running", at: Date.now() });
       currentWork = { type: p.type, id: p.id, token: p.token, capturedForSpec: p.capturedForSpec, revisions };
+      if (p.batch) currentWork.batch = p.batch;
       closeStats();
       const event = { ...p, ...(lifecycle.managed ? { hubEpoch: lifecycle.epoch } : {}), knowledge: context, language: S.locale.language, ...(sessionHint() ? { sessionHint: sessionHint() } : {}) };
       recordContext(event);
@@ -1065,7 +1095,47 @@ ${S.notes || "—"}
     return md;
   }
 
+  function applyBatch(b) {
+    if (!currentWork || currentWork.token !== b.token || currentWork.id !== b.id || currentWork.type !== "answer" ||
+        !workIsCurrent()) throw [409, "Результат устарел, получите событие через wait"];
+    const offered = currentWork.batch;
+    if (!offered || JSON.stringify(answerOffer(b.id).slice(0, offered.length)) !== JSON.stringify(offered))
+      throw [400, "Очередь изменилась, отправьте оценку только первого ответа"];
+    try { validateResults(currentWork, [b], b.token); }
+    catch (error) { throw [400, error.message]; }
+    const actions = executableActions(S).slice(0, offered.length);
+    const primary = activeActions(S)[0];
+    const { batch, ...single } = b;
+    const result = apply(single);
+    try {
+      for (const [i, a] of actions.entries()) {
+        if (underlyingWork()) throw [400, "Появилась зависимая работа"];
+        a.status = "running"; a.startedAt = Date.now(); a.group = primary.id;
+        actionRoute(a.route, structuredClone(a.body), { capture: (code, value) => {
+          if (code >= 400) throw [code, value.error];
+          a.result = value;
+        } });
+        const queued = S.queue.shift();
+        if (queued?.type !== "answer" || queued.id !== a.body.id) throw [400, "Очередь изменилась"];
+        const next = payload(queued);
+        const receipt = apply({ ...batch[i], type: "answer", token: next.token });
+        result.added += receipt.added;
+      }
+      if (underlyingWork()) throw [400, "Появилась зависимая работа"];
+    } catch (error) {
+      // Even a later internal conflict must roll back the entire outer transaction.
+      throw [400, clean(error[1] || error.message, 500) + ". Отправьте оценку только первого ответа"];
+    }
+    const ids = [primary.id, ...actions.map(a => a.id)];
+    const task = S.actionTasks.find(t => t.id === b.token);
+    const stats = S.contextStats.recent.find(r => r.deliveryTraceId === task?.deliveryTraceId);
+    if (task) task.actionIds = ids;
+    if (stats) stats.actionIds = ids;
+    return { ...result, actionIds: ids };
+  }
+
   function apply(b) {
+    if (b.type === "answer" && b.batch !== undefined) return applyBatch(b);
     lastActivity = Date.now();
     if (b.type === "failure") {
       if (!currentWork || b.token !== currentWork.token || !workIsCurrent()) throw [409, "Результат устарел, получите событие через wait"];
