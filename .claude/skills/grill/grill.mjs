@@ -576,8 +576,21 @@ ${S.notes || "—"}
     // Deliver complete affected branches in independent batches; unrelated map size is immaterial.
     const highest = ids.filter(id => !ancestorIds(nodes, id).some(parent => ids.includes(parent)));
     const branch = highest.length ? subtree(nodes, highest[0]) : [];
-    const batch = ids.filter(id => branch.some(n => n.id === id));
-    const context = reviewContext(nodes, batch, IMAGES);
+    let batch = ids.filter(id => branch.some(n => n.id === id));
+    let context = reviewContext(nodes, batch, IMAGES);
+    // Share one evidence read and one validated response within the same live action.
+    // A large next branch must never block the first one or force a partial branch.
+    if (!captured && activeActions(S).length === 1) {
+      for (const root of highest.slice(1, 4)) {
+        const next = new Set(subtree(nodes, root).map(n => n.id));
+        const combined = ids.filter(id => batch.includes(id) || next.has(id));
+        if (combined.length > 12) break;
+        const proposed = reviewContext(nodes, combined, IMAGES);
+        if (proposed.nodes.length > 500 || JSON.stringify(proposed).length > 60000) break;
+        batch = combined;
+        context = proposed;
+      }
+    }
     try {
       boundBranch(context.nodes);
       if (JSON.stringify(context.nodes).length > 600000) throw [400, "Ветка слишком большая для обработки", "context-limit"];

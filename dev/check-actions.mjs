@@ -231,12 +231,13 @@ try {
   e = await wait(); assert.equal(e.type, "reevaluate");
   await request("apply", { type: "failure", token: e.token, error: "Review failed" });
   await request("actions/retry", { id: multi.actionId });
-  const reviewed = [];
-  for (let i = 0; i < 2; i++) {
-    e = await wait(); assert.equal(e.type, "reevaluate"); reviewed.push(...e.ids);
-    await request("apply", { type: "reevaluate", token: e.token, assessments: e.ids.map(id => ({ id, status: "ok", verdict: "Confirmed" })) });
-  }
-  assert.deepEqual(reviewed.sort(), [id, other].sort());
+  e = await wait(); assert.equal(e.type, "reevaluate");
+  assert.deepEqual([...e.ids].sort(), [id, other].sort());
+  const assessments = e.ids.map(id => ({ id, status: "ok", verdict: "Confirmed" }));
+  await request("apply", { type: "reevaluate", token: e.token, assessments: assessments.slice(1) }, 400);
+  assert.equal((await state()).nodes.find(n => n.id === id).status, "weak");
+  await request("apply", { type: "reevaluate", token: e.token, assessments });
+  assert.equal((await journal()).at(-1).status, "done");
   assert.equal((await state()).nodes.find(n => n.id === "root").chat.filter(m => m.from === "claude").length, 1);
   await reset();
   await request("idea", { id: "retry-idea", text: "Original idea" }); e = await wait();
