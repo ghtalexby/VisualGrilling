@@ -159,7 +159,12 @@ async function main() {
     if (["answer", "idea"].includes(e.type) || e.type === "discuss" && out.assessment) out.semantics = semantics(e.id, out.assessment?.answer || e.answer || focusCard(e)?.text);
     for (const answer of out.answers || []) answer.semantics = semantics(answer.id, e.message);
     try { log(`-> ${out.status || e.type}: ${G(["apply"], out)}`); }
-    catch (err) { log(`apply не прошёл: ${err.message}`); }
+    catch (err) {
+      if (out.batch && err.message.startsWith("grill apply: Ошибка 400:")) {
+        const { batch, ...primary } = out;
+        log("Пакет отклонён. Оценка первого ответа: " + G(["apply"], primary));
+      } else log(`apply не прошёл: ${err.message}`);
+    }
     if (e.type === "finish") { log(G(["report"])); break; }
   }
 }
