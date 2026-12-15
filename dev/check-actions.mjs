@@ -71,6 +71,8 @@ try {
   await request("apply", stale);
   const next = await wait();
   assert.equal(next.id, (await journal())[2].body.id);
+  const previous = (await state()).contextStats.recent.at(-2);
+  assert.ok(previous.closedAt && previous.usageDeltaStatus !== "open");
   await grade(next);
   const restart = await admit();
   await stop(); await start();

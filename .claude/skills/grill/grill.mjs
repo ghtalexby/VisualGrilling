@@ -2446,7 +2446,15 @@ ${S.notes || "—"}
             }
             save();
           }
-          else { S = beforeApply; currentWork = failedWork; }
+          else {
+            S = beforeApply; currentWork = failedWork;
+            // structuredClone drops the private session marker and breaks the active row's identity.
+            if (activeStats) {
+              const restored = S.contextStats.recent.find(row => row.deliveryTraceId === activeStats.deliveryTraceId);
+              if (restored && activeStats.usageStart) Object.defineProperty(restored, "usageSession", { value: activeStats.usageSession, configurable: true });
+              activeStats = restored || null;
+            }
+          }
           applying = false;
           if (rearm && error[0] === 409) {
             rearmMonitor(); pump();
