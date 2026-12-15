@@ -200,7 +200,7 @@ export function knowledgeDelta(nodes, sources, previous) {
     size = include.size;
     for (const n of nodes) {
       if (n.kind === "root") continue;
-      const links = [n.parentId, n.answerSource?.id, ...(n.conflictOf || []), ...(n.obsolete?.sources || []).map(s => s.id),
+      const links = [n.parentId, n.answerSource?.id, ...(n.chat || []).flatMap(m => (m.links || []).map(link => link.id)), ...(n.conflictOf || []), ...(n.obsolete?.sources || []).map(s => s.id),
         ...(n.relates || []).map(r => r.id), ...(n.supplements || []).map(r => r.id),
         ...(n.gapCoverage?.gaps || []).flatMap(g => g.questionIds || [])].filter(Boolean);
       if (include.has(n.id) || links.some(id => id !== "root" && include.has(id))) {

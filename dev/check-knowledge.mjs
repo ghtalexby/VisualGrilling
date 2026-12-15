@@ -332,3 +332,10 @@ previous.b = "old";
 assert.deepEqual([...knowledgeDelta(graph, versions, previous).include].sort(), ["a", "b", "c", "root"]);
 assert.equal(knowledgeDelta(graph, versions, { ...previous, removed: "old" }), null);
 assert.equal(knowledgeDelta(graph, versions, { ...previous, root: "old" }), null);
+
+const linked = graph.map(({ id, kind, parentId, q }) => ({ id, kind, parentId, q }));
+linked[1].chat = [{ from: "claude", links: [{ id: "b" }] }];
+for (const id of ["a", "b"]) {
+  const changed = Object.fromEntries(versions.map(v => [v.card, v.card === id ? "old" : v.version]));
+  assert.deepEqual([...knowledgeDelta(linked, versions, changed).include].sort(), ["a", "b", "root"]);
+}
