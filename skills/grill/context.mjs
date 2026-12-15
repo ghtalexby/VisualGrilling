@@ -188,3 +188,29 @@ export function validateDuplicates(before, after) {
   }
   for (const n of after) delete n._allowSimilar;
 }
+
+// Keep the exact source inventory on the server. Only omit unchanged, disconnected
+// branches from repeated extraction, with a complete navigation index for discovery.
+export function knowledgeDelta(nodes, sources, previous) {
+  if (!previous || Object.keys(previous).some(id => !sources.some(s => s.card === id))) return null;
+  const changed = sources.filter(s => previous[s.card] !== s.version).map(s => s.card);
+  if (!changed.length || changed.includes("root")) return null;
+  const include = new Set(changed);
+  for (let size = -1; size !== include.size;) {
+    size = include.size;
+    for (const n of nodes) {
+      if (n.kind === "root") continue;
+      const links = [n.parentId, n.answerSource?.id, ...(n.conflictOf || []), ...(n.obsolete?.sources || []).map(s => s.id),
+        ...(n.relates || []).map(r => r.id), ...(n.supplements || []).map(r => r.id),
+        ...(n.gapCoverage?.gaps || []).flatMap(g => g.questionIds || [])].filter(Boolean);
+      if (include.has(n.id) || links.some(id => id !== "root" && include.has(id))) {
+        include.add(n.id);
+        for (const id of links) if (id !== "root") include.add(id);
+      }
+    }
+  }
+  include.add("root");
+  const omitted = nodes.filter(n => !include.has(n.id));
+  if (!omitted.length) return null;
+  return { changed, include, index: indexText(nodes, include) };
+}

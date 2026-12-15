@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { knowledgeDelta } from "../skills/grill/context.mjs";
 import { knowledge, digest } from "../skills/grill/knowledge.mjs";
 
 const cli = fileURLToPath(new URL("../skills/grill/grill.mjs", import.meta.url));
@@ -195,7 +196,21 @@ try {
   event = await wait(); assert.equal(event.type, "knowledge"); assert.equal(event.reason, "reread");
   await api("apply", { type: "knowledge", token: event.token, files: [] });
   await api("apply", { type: "knowledge", token: event.token, files: [] });
+  const second = (await api("state")).nodes.find(n => n.kind === "q" && n.id !== id).id;
+  await api("answer", { id: second, answer: "A separate decision." });
+  event = await wait();
+  await api("apply", { type: "answer", id: second, token: event.token, status: "ok", verdict: "Separate" });
+  await api("reread", {}); event = await wait();
+  await api("apply", { type: "reread", token: event.token, audit: contextCards(event).map(n => ({ id: n.id, action: "keep", reason: "Current" })) });
+  event = await wait();
+  assert.equal(event.type, "knowledge");
+  assert.deepEqual(event.changedIds, [second]);
+  assert.ok(event.index.includes(id) && !event.nodes.some(n => n.id === id));
+  assert.ok(event.sources.some(s => s.card === id));
+  await api("apply", { type: "knowledge", token: event.token, files: [] });
   await api("finish", {}); event = await wait(); assert.equal(event.type, "knowledge");
+  assert.equal(event.changedIds, undefined);
+  assert.ok(event.nodes.some(n => n.id === id));
   await api("apply", { type: "finish", summary: "Bypass" }, 409);
   assert.equal(event.author, null);
   const stale = event.token; await stop(); await start();
@@ -306,3 +321,14 @@ try {
   assert.throws(() => store.migrateSpec({ specFile: old, specOwner: "other" }, "check"), /принадлежит/);
   console.log("Knowledge checks passed: " + cwd);
 } finally { await stop(); }
+
+const graph = [{ id: "root", kind: "root" }, ...["a","b","c","d"].map(id => ({ id, parentId: "root", kind: "q", q: id }))];
+graph[1].obsolete = { sources: [{ id: "b" }] };
+graph[3].supplements = [{ id: "b" }];
+const versions = graph.map(n => ({ card: n.id, version: "same" }));
+const previous = Object.fromEntries(graph.map(n => [n.id, "same"]));
+assert.equal(knowledgeDelta(graph, versions, previous), null);
+previous.b = "old";
+assert.deepEqual([...knowledgeDelta(graph, versions, previous).include].sort(), ["a", "b", "c", "root"]);
+assert.equal(knowledgeDelta(graph, versions, { ...previous, removed: "old" }), null);
+assert.equal(knowledgeDelta(graph, versions, { ...previous, root: "old" }), null);

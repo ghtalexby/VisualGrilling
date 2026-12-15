@@ -24,7 +24,7 @@
 // GET /api/maps shares list discovery; watch --inbox identifies its map with name (null for legacy).
 // Every command takes [--dir .grill] [--name <name>]: the map lives in <dir>/<name>, or in <dir> itself without --name.
 
-import { evidenceNode, reviewContext, deliveryNode as compactNode, focusedContext as contextProjection, branchIds, indexText, ranking, neighbours, vocabulary, applySemantics, validateDuplicates, reconcileLinks, validateLinks } from "./context.mjs";
+import { knowledgeDelta, evidenceNode, reviewContext, deliveryNode as compactNode, focusedContext as contextProjection, branchIds, indexText, ranking, neighbours, vocabulary, applySemantics, validateDuplicates, reconcileLinks, validateLinks } from "./context.mjs";
 import { coverageResult, problemGrade } from "./followups.mjs";
 import { discussionResult, discussionParts } from "./discussion.mjs";
 import { actionRoutes, initializeActions, acceptAction, waitingActions, activeActions, executableActions, actionGroup, cancellation, cancelActions, archiveChanges } from "./actions.mjs";
@@ -406,6 +406,12 @@ ${S.notes || "—"}
       return { ...memory.indexPaths(), revision: index.revision, documents: index.documents.length, maps: index.maps.length, warnings: index.warnings };
     } catch (e) { return { error: e.message }; }
   }
+  function knowledgeBasis(index, author, writes = []) {
+    const versions = new Map(index.documents.map(d => [d.path, d.version]));
+    for (const file of writes) versions.set(file.path, digest(file.text));
+    return digest(JSON.stringify([S.knowledgeSession, S.title, S.brief, S.arch, author, deliveryRevisions(false),
+      index.selection, index.ignored, [...versions].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)]));
+  }
   function applyKnowledge(b) {
     const j = S.knowledgeJob;
     if (!j || j.stage !== "thinking" || b.token !== j.token) throw [409, "Результат устарел, получите событие через wait"];
@@ -456,8 +462,11 @@ ${S.notes || "—"}
         }
         if (!previous.text && record.type === "term" && record.sources.some(s => s.session === S.knowledgeSession) && !(record.author?.name?.trim() && record.author.name.length <= 200 && record.author.session === S.knowledgeSession && /^\d{4}-\d{2}-\d{2}/.test(record.author.date))) throw new Error("Нужно уточнить имя автора термина на карте");
       }
+      const checkpoint = j.reason === "import" ? null : { basis: knowledgeBasis(index, j.author, b.files),
+        versions: Object.fromEntries(j.nodes.map(n => [n.id, digest(JSON.stringify(n))])) };
       const result = memory.commit(b.files, validatedSources, j.documentsRevision, j.operation);
       S.knowledgeResult = { status: "saved", at: Date.now(), revision: j.revision, ...result };
+      S.knowledgeCheckpoint = checkpoint;
       S.knowledgeSeen = Object.fromEntries(j.nodes.filter(n => n.answer).map(n => [n.id, digest(JSON.stringify(n))]));
       S.knowledgeJob = null; save(); return { ok: true, ...result };
     } catch (e) {
@@ -723,9 +732,24 @@ ${S.notes || "—"}
       const index = memory.index();
       if (index.warnings.length) throw [400, index.warnings.join("; ").slice(0, 1000)];
       j.documentsRevision = index.documentsRevision;
+      j.author = memory.author();
       j.stage = "thinking"; j.token = randomUUID(); j.revision = mapRevision(); j.nodes = structuredClone(S.nodes.map(contextNode));
-      return { type: "knowledge", token: j.token, reason: j.reason, title: S.title, brief: S.brief, arch: S.arch, session: S.knowledgeSession, author: memory.author(), date: new Date().toISOString(),
-        sourcePath: path.relative(process.cwd(), STATE).replaceAll("\\", "/"), map: NAME, nodes: j.nodes.map(n => deliveryNode(n, false)), sources: j.nodes.map(n => ({ card: n.id, version: digest(JSON.stringify(n)) })) };
+      const sources = j.nodes.map(n => ({ card: n.id, version: digest(JSON.stringify(n)) }));
+      let nodes = j.nodes.map(n => deliveryNode(n, false));
+      let incremental = {};
+      if (j.reason === "reread" && S.knowledgeResult?.status === "saved" && S.knowledgeCheckpoint?.basis === knowledgeBasis(index, j.author)) {
+        const delta = knowledgeDelta(S.nodes, sources, S.knowledgeCheckpoint.versions);
+        if (delta) {
+          const subset = nodes.filter(n => delta.include.has(n.id));
+          const hints = { changedIds: delta.changed, index: delta.index };
+          if (JSON.stringify({ nodes: subset, ...hints }).length < JSON.stringify({ nodes }).length) {
+            nodes = subset;
+            incremental = hints;
+          }
+        }
+      }
+      return { type: "knowledge", token: j.token, reason: j.reason, title: S.title, brief: S.brief, arch: S.arch, session: S.knowledgeSession, author: j.author, date: new Date().toISOString(),
+        sourcePath: path.relative(process.cwd(), STATE).replaceAll("\\", "/"), map: NAME, nodes, sources, ...incremental };
     }
     if (e.type === "preview") return preview.payload(e.id);
     if (e.type === "idea") return ideaPayload(e.id);
@@ -2026,7 +2050,7 @@ ${S.notes || "—"}
       if (req.method === "GET" && p === "/api/knowledge-document") { const requested = url.searchParams.get("path"); if (!memory.index().documents.some(d => d.path === requested)) throw [404, "Документ не найден в индексе"]; return send(res, 200, memory.read(requested)); }
       if (req.method === "GET" && p === "/api/maps") return send(res, 200, { maps: (await listMaps()).map(m => ({ ...m, current: m.name === NAME })) });
       if (req.method === "GET" && p === "/api/state") {
-        const { queue, actions, actionReceipts, actionTasks, replacements, archive, specJob, specOwner, rereadJob, knowledgeJob, finishToken, finishRevision, ...rest } = S;
+        const { queue, actions, actionReceipts, actionTasks, replacements, archive, specJob, specOwner, rereadJob, knowledgeJob, knowledgeCheckpoint, finishToken, finishRevision, ...rest } = S;
         const quote = value => "'" + (process.platform === "win32" ? value.replace(/['\u2018\u2019\u201a\u201b]/g, c => c + c) : value.replaceAll("'", "'\"'\"'")) + "'";
         const resume = { project: process.cwd(), dir: BASE, name: NAME, state: STATE, session: path.join(DIR, "session.md"), skill: path.join(HERE, "SKILL.md"), cli: path.join(HERE, "grill.mjs"), language: S.locale.language,
           shell: process.platform === "win32" ? "PowerShell" : "POSIX sh",
