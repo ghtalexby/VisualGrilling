@@ -256,8 +256,10 @@ try {
   await request("question", { id: child.id, parentId: "root", q: "Unrelated custom request" });
   e = await wait(); assert.equal(e.type, "answer");
   await grade(e, { branchChanges: { remove: [child.id] } });
-  // The custom question, queued reread and internal parent reassessment.
-  assert.equal((await state()).queueLength, 2);
+  // Only the unrelated question runs now. Correction review remains durable until finish.
+  const queued = await state();
+  assert.equal(queued.queueLength, 1);
+  assert.equal(queued.deferredReview.reread, true);
   e = await wait(); assert.equal(e.type, "question"); assert.equal(e.id, child.id);
   await request("apply", { type: "question", id: e.id, token: e.token, question: { options } });
 
