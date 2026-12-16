@@ -23,6 +23,7 @@ for (const name of ["changes.md", "changes.mjs"]) assert.ok(instruction(name).tr
 const workerRules = instruction("worker.md");
 for (const root of [new URL("../skills/grill/", import.meta.url), new URL("../.claude/skills/grill/", import.meta.url)]) {
   const skill = fs.readFileSync(new URL("SKILL.md", root), "utf8");
+  assert.match(skill, /repeat `G wait --timeout 50 --inbox --ready`/, "Keep ready delivery after idle timeout");
   const policy = skill.indexOf("Before any initial project-content inspection");
   assert.ok(policy >= 0 && policy < skill.indexOf("2. Otherwise inspect"), "Load project exclusions before initial document analysis");
   assert.ok(skill.slice(policy, skill.indexOf("2. Otherwise inspect")).includes(".grill/knowledge-ignore.json"));
