@@ -138,6 +138,7 @@ try {
   assert.equal((await api("state")).nodes.filter(n => n.forkOf === ancestorNode.projectId).length, 2);
   const deletedCopy = (await api("state")).nodes.find(n => n.forkOf === ancestorNode.projectId);
   await api("preview/delete", { id: deletedCopy.id, confirm: true });
+  await api("reread", {});
   e = await wait(); assert.equal(e.type, "reread"); await api("apply", { type: "reread", token: e.token, audit: contextCards(e).map(n => ({ id: n.id, action: "keep", reason: "Preserve current decisions" })) });
   await api("answer", { id: deletedCopy.sourceId, answer: "A later answer" }); e = await wait();
   await api("apply", { type: "answer", id: e.id, token: e.token, status: "ok", verdict: "Accepted" });

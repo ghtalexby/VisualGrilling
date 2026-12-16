@@ -573,7 +573,6 @@ ${S.notes || "—"}
   const queueReview = (nodes, id, captured = false) => {
     const ids = ancestorIds(nodes, id); if (!ids.length) return;
     if (!captured && settings.session.deferReview) return deferCheck("reevaluate", ids, [id]);
-    if (!captured && S.reevaluationError?.ids.every(id => ids.includes(id))) S.reevaluationError = null;
     const causes = captured ? S.specJob.reviewCauses : S.reevaluation?.causes;
     if (captured) S.specJob.reviewIds = [...new Set([...(S.specJob.reviewIds || []), ...ids])];
     else S.reevaluation = { causes, ids: [...new Set([...(S.reevaluation?.ids || []), ...(S.reevaluation?.remaining || []), ...ids])] };
@@ -632,6 +631,10 @@ ${S.notes || "—"}
       cover(nodes, a.id, a.coverage);
     }
     validateCoverageTree(captured ? S.specJob.gradingNodes : S.nodes, nodes);
+    if (!captured && S.reevaluationError) {
+      S.reevaluationError.ids = S.reevaluationError.ids.filter(id => !seen.has(id));
+      if (!S.reevaluationError.ids.length) S.reevaluationError = null;
+    }
     if (!captured && S.deferredReview) {
       const pending = S.deferredReview;
       pending.ids = pending.ids.filter(id => !seen.has(id));

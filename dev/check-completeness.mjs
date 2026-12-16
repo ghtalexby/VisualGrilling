@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("../skills/grill/grill.mjs", import.meta.url));
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "grill-completeness-")), dir = path.join(cwd, "maps");
+// This fixture specifically exercises immediate review and automatic exhaustion.
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ session: { deferReview: false }, knowledge: { finishOnly: false } }));
 let server, url;
 async function start() {
   server = spawn(process.execPath, [cli, "serve", "--dir", dir, "--name", "check", "--port", "0"], { cwd, windowsHide: true, stdio: "ignore" });

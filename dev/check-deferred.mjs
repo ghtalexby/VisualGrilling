@@ -73,14 +73,22 @@ try {
   await edit(ids[1], "First correction");
   await edit(ids[1], "Final correction");
   assert.equal((await state()).queueLength, 0);
-  await restart();
+  await stop();
+  // Recover a previously oversized batch after its branches have been reduced.
+  const savedPath = path.join(map, "state.json");
+  const saved = JSON.parse(fs.readFileSync(savedPath));
+  saved.reevaluationError = { ids: ids.slice(0, 2), error: "Oversized", at: Date.now() };
+  fs.writeFileSync(savedPath, JSON.stringify(saved));
+  await start();
   const spec = await request("spec", {});
   const first = await expect("reevaluate");
   await apply(first, { type: "failure", error: "Interrupted review" });
   await request("actions/retry", { id: spec.actionId });
   const second = await expect("reevaluate");
+  assert.deepEqual((await state()).reevaluationError.ids, ids.slice(0, 2));
   assert.deepEqual(second.ids, [ids[0]]);
   await apply(second, { assessments: [{ ...accepted, id: ids[0] }] });
+  assert.deepEqual((await state()).reevaluationError.ids, [ids[1]]);
   await restart();
   await review(await expect("reread"));
   const frozen = await expect("spec");
