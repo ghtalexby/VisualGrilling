@@ -5,16 +5,26 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { preflightFiles } from "./result-preflight.mjs";
 
+import { changeView } from "./changes.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
+
 export function parseSubmit(args) {
   const options = { files: [], route: [], rearm: false };
   const seen = new Set();
   for (let i = 0; i < args.length; i++) {
     const key = args[i];
+    if (key === "--changes" || key === "--follow-files") {
+      if (seen.has(key)) throw new Error("Повтор аргумента submit");
+      seen.add(key);
+      if (key === "--changes") options.changes = true;
+      else options.follow = true;
+      continue;
+    }
     if (key === "--rearm") {
       if (options.rearm) throw new Error("Повтор --rearm");
       options.rearm = true; continue;
     }
-    if (!["--inbox", "--token", "--file", "--dir", "--name", "--hub-epoch", "--wait"].includes(key) || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("Некорректные аргументы submit");
+    if (!["--inbox", "--token", "--file", "--dir", "--name", "--hub-epoch", "--wait", "--seen"].includes(key) || !args[i + 1] || args[i + 1].startsWith("--")) throw new Error("Некорректные аргументы submit");
     if (key !== "--file" && seen.has(key)) throw new Error("Повтор аргумента submit");
     seen.add(key);
     const value = args[++i];
@@ -26,12 +36,23 @@ export function parseSubmit(args) {
     else options[key.slice(2)] = value;
   }
   if (options.wait && options.rearm) throw new Error("--wait несовместим с --rearm");
+  if (options.follow) {
+    if (options.files.length || !options.inbox || !options.token) throw new Error("--follow-files требует --inbox и --token без --file");
+    options.changes = true;
+  }
+  if (options.changes && !options.wait) throw new Error("--changes требует --wait");
+  if (options.seen && (!options.changes || !/^[a-f0-9]{24}$/.test(options.seen))) throw new Error("Некорректный --seen");
   return options;
+}
+
+function sameDelivery(event, header) {
+  return event.token === header.token && event.type === header.type && event.id === header.id && event.hubEpoch === header.hubEpoch;
 }
 
 export function submit(options, run = spawnSync) {
   preflightFiles(options);
-  const eventType = JSON.parse(fs.readFileSync(options.inbox, "utf8").replace(/^\uFEFF/, "")).type;
+  const previous = JSON.parse(fs.readFileSync(options.inbox, "utf8").replace(/^\uFEFF/, ""));
+  const eventType = previous.type;
   const cli = fileURLToPath(new URL("./grill.mjs", import.meta.url));
   const receipts = [];
   for (let i = 0; i < options.files.length; i++) {
@@ -65,10 +86,14 @@ export function submit(options, run = spawnSync) {
     if (state.actionQueue.paused) return { ...applied, next: null, waitingSkipped: "finish-boundary" };
     if (state.currentWork) return { ...applied, next: null, waitingSkipped: "reserved-work" };
     const next = read(["wait", "--timeout", String(options.wait), "--inbox"]);
-    if (next.inbox && next.token && fs.statSync(next.inbox).size <= 6000) {
+    if (next.inbox && next.token && fs.statSync(next.inbox).size <= (options.changes ? 128000 : 6000)) {
       if (fs.realpathSync(next.inbox) !== fs.realpathSync(options.inbox)) throw new Error("Путь следующего inbox не совпадает с картой");
       const event = JSON.parse(fs.readFileSync(next.inbox, "utf8").replace(/^\uFEFF/, ""));
-      if (event.type !== next.type || event.id !== next.id || event.token !== next.token) throw new Error("Следующий inbox изменился; проверьте доставку");
+      if (!sameDelivery(event, next)) throw new Error("Следующий inbox изменился; проверьте доставку");
+      if (options.changes) {
+        const view = changeView(previous, event, next, options.seen);
+        if (view && Buffer.byteLength(JSON.stringify({ ...applied, next: view })) <= 16000) return { ...applied, next: view };
+      }
       const bundled = { ...applied, next: { ...next, event } };
       if (Buffer.byteLength(JSON.stringify(bundled)) <= 8000) return bundled;
     }
@@ -78,10 +103,42 @@ export function submit(options, run = spawnSync) {
   }
 }
 
+// One explicitly armed consumer. Publish by atomic rename into a trusted map directory.
+export async function followFiles(options, emit = value => console.log(JSON.stringify(value)), run = spawnSync) {
+  let { token, seen } = options;
+  const epochAt = options.route.indexOf("--hub-epoch");
+  const current = () => JSON.parse(fs.readFileSync(options.inbox, "utf8"));
+  let expected = { ...current(), token, hubEpoch: epochAt < 0 ? undefined : options.route[epochAt + 1] };
+  for (;;) {
+    const matches = () => {
+      const event = current();
+      if (!sameDelivery(event, expected) || !/^[a-f0-9-]{36}$/.test(token)) throw new Error("Доставка inbox изменилась");
+    };
+    matches();
+    const file = path.join(path.dirname(options.inbox), "result-" + token + ".json");
+    if (fs.existsSync(file)) throw new Error("Файл уже существует. Проверьте receipt перед отправкой.");
+    emit({ ready: token, type: expected.type, id: expected.id, hubEpoch: expected.hubEpoch, file });
+    const deadline = Date.now() + 1800000;
+    while (!fs.existsSync(file)) {
+      if (Date.now() > deadline) throw new Error("Истекло ожидание файла. Проверьте зарезервированное событие.");
+      await sleep(200);
+    }
+    matches();
+    if (!fs.lstatSync(file).isFile()) throw new Error("Нужен обычный файл результата");
+    const result = submit({ ...options, token, seen, files: [file] }, run);
+    emit(result);
+    if (!result.ok || !result.next?.token) return result;
+    expected = result.next;
+    token = result.next.token;
+    seen = result.next.background?.key;
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const result = submit(parseSubmit(process.argv.slice(2)));
-    console.log(JSON.stringify(result));
+    const options = parseSubmit(process.argv.slice(2));
+    const result = options.follow ? await followFiles(options) : submit(options);
+    if (!options.follow) console.log(JSON.stringify(result));
     if (!result.ok) process.exitCode = 1;
   } catch (error) {
     console.error(`Отправка результата остановлена: ${error.message}`);

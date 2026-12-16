@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { parseSubmit, submit } from "../skills/grill/submit.mjs";
+import { followFiles, parseSubmit, submit } from "../skills/grill/submit.mjs";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "grill-submit-"));
 const inbox = path.join(dir, "inbox.json"), first = path.join(dir, "first.json"), last = path.join(dir, "last.json");
@@ -63,6 +63,15 @@ for (const size of [20, 7000]) {
   assert.deepEqual(JSON.parse(fs.readFileSync(inbox)), nextEvent, "The complete inbox remains on disk");
   write(inbox, event);
 }
+let epochCall = 0;
+const epochResult = submit({ ...nextOptions, changes: true }, () => {
+  const header = { type: "answer", id: "next", token: "same", hubEpoch: "captured", inbox };
+  if (epochCall === 4) write(inbox, { ...header, hubEpoch: "different" });
+  return { status: 0, stdout: JSON.stringify([staged, { ok: true }, { phase: "off" }, { actionQueue: { paused: false } }, header][epochCall++]) };
+});
+assert.equal(epochResult.ok, false);
+assert.equal(epochResult.applied, true);
+write(inbox, event);
 let mismatchCall = 0;
 const mismatch = submit(nextOptions, () => {
   if (mismatchCall === 4) write(inbox, { type: "answer", id: "next", token: "different" });
@@ -118,7 +127,22 @@ try {
   assert.equal(applied.next.type, "discuss");
   assert.equal(applied.next.event.message, "Next independent explanation.");
   assert.deepEqual(applied.next.event, JSON.parse(fs.readFileSync(path.join(map, "inbox.json"))));
+  // The listener consumes only the reserved event and a subsequent queued discussion.
+  await api("discuss", { id: "root", message: "One more comment." });
+  const lines = [];
+  const listening = parseSubmit(["--follow-files", "--inbox", path.join(map, "inbox.json"), "--token", applied.next.token, "--dir", dir, "--name", "live", "--wait", "5"]);
+  const final = await followFiles(listening, line => {
+    lines.push(line);
+    if (!line.ready) return;
+    const tmp = line.file + ".tmp";
+    write(tmp, { type: "discuss", id: "root", token: line.ready, reply: "Published by file " + lines.length });
+    fs.renameSync(tmp, line.file);
+  });
+  assert.equal(lines[1].next.change.message, "One more comment.");
+  assert.equal(final.next.type, "timeout");
   const saved = JSON.parse(fs.readFileSync(path.join(map, "state.json")));
+  assert.deepEqual(saved.nodes.find(n => n.id === "root").chat.filter(m => m.text?.startsWith("Published by file")).map(m => m.text),
+    ["Published by file 1", "Published by file 3"]);
   assert.ok(saved.nodes.find(n => n.id === "root").chat.some(m => m.text === "The real server accepted the ordered transaction."));
   assert.equal((await fetch(`${info.url.replace(/\/$/, "")}/api/state`)).status, 403);
 } finally { child.kill(); }
