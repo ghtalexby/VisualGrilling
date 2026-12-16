@@ -1688,7 +1688,11 @@ ${S.notes || "—"}
         if (beginDeferredReview(a)) return;
         delete a.reviewFirst;
         try {
-          actionRoute(a.route, a.body, { capture: (code, body) => {
+          if (a.afterReview) {
+            a.resume = a.afterReview;
+            delete a.afterReview;
+            resumeAction(a);
+          } else actionRoute(a.route, a.body, { capture: (code, body) => {
             if (code >= 400) throw [code, body.error];
             a.result = body;
           } });
@@ -1838,7 +1842,12 @@ ${S.notes || "—"}
               a.status = "needs-decision"; a.error = "Карточка исчезла. Данные сохранены в архиве"; continue;
             }
           }
-          if ((!a.resume || a.resume.type === "spec") && beginDeferredReview(a)) continue;
+          // Clarifications can cross a failed finish hold. Recheck their edits
+          // before resuming the exact extraction (or the user's explicit skip).
+          if ((!a.resume || ["spec", "knowledge", "finish"].includes(a.resume.type)) && beginDeferredReview(a)) {
+            if (a.resume) a.afterReview = structuredClone(a.resume);
+            continue;
+          }
           if (a.resume) { resumeAction(a); continue; }
           const revisionBefore = a.route === "/api/idea/edit" ? get(body.id)?.revision : undefined;
           actionRoute(a.route, body, { capture: (code, result) => { if (code >= 400) throw [code, result.error]; a.result = result; } });
@@ -1871,6 +1880,7 @@ ${S.notes || "—"}
       next.retryOf = member.id;
       if (member.route === "/api/finish" && !S.finishHold && !S.actionPaused) S.finishHold = next.sequence;
       if (member.reviewFirst) next.reviewFirst = true;
+      if (member.afterReview) next.afterReview = structuredClone(member.afterReview);
       if (member.resume) next.resume = { ...structuredClone(member.resume), ...(skipKnowledge ? { skipKnowledge: true } : {}) };
       // A finish or its retried prerequisite must not acquire dependencies on held late input.
       const origin = action => { while (action?.retryOf) action = S.actions.find(a => a.id === action.retryOf); return action; };

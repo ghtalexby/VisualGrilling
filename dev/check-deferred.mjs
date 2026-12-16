@@ -130,5 +130,30 @@ try {
   await apply(await expect("finish"), { summary: "Complete" });
   assert.equal((await state()).actionQueue.paused, true);
   assert.ok(!(await state()).nodes.find(n => n.id === ids[5]).answer);
+  for (const skip of [false, true]) {
+    await request("actions/continue", {});
+    // Process the previously held answer only on the first continuation.
+    if (!skip) await apply(await expect("answer"), entry);
+    await request("finish", {});
+    const issue = await expect("knowledge");
+    await apply(issue, { error: "Need clarification", questions: [{ q: skip ? "Who can publish?" : "Which policy applies?" }] });
+    const [id] = (await state()).knowledgeResult.questions;
+    await edit(id, "Initial");
+    await edit(id, "Corrected");
+    const retry = await request(skip ? "knowledge-skip" : "knowledge-retry", {});
+    const check = await expect("reread");
+    await apply(check, { type: "failure", error: "Review interrupted" });
+    await request("actions/retry", { id: retry.actionId });
+    await restart();
+    await review(await expect("reread"));
+    if (!skip) {
+      const save = await expect("knowledge");
+      assert.equal(save.nodes.find(n => n.id === id).answer, "Corrected");
+      await apply(save, { files: [] });
+    }
+    await apply(await expect("finish"), { summary: "Completed after correction" });
+    assert.equal((await state()).knowledgeResult.status, skip ? "skipped" : "saved");
+    assert.ok(!(await state()).deferredReview);
+  }
   console.log("Ready event, five grades, deferred checks, restart, retry, spec and finish passed");
 } finally { await stop(); }
