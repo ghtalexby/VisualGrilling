@@ -47,7 +47,7 @@ EOF
 
 The example shows operation shapes, not a complete audit for all its operations: include every required question ID with its actual action. Omit operations you do not use, never the audit. A merge whose joined chats exceed 100 messages is rejected; leave those cards separate. To refuse, send `{"type":"reread","token":"<event token>","error":"Why, up to 1000 characters"}`; only this refusal may omit audit. Any 400 leaves the map unchanged and the job open: fix the result and apply again with the same token. A 409 means a stale result; discard it and follow the selected waiting mode recovery. Report the short result, including `changed`.
 
-Optional `semantics:[{id,topics?,relates?,decision?,chatDigest?}]` refreshes navigation for existing cards, including backfill. Follow shared semantic validation/evidence rules; annotations alone do not require an audit for undelivered questions. Only a successful reread records fresh semantic-free card digests for the next incremental review; errors/refusals leave them unchanged. Knowledge is queued when the configured threshold of changed answered cards is reached (default five); finish always requests extraction.
+Optional `semantics:[{id,topics?,relates?,decision?,chatDigest?}]` refreshes navigation for existing cards, including backfill. Follow shared semantic validation/evidence rules; annotations alone do not require an audit for undelivered questions. Only a successful reread records fresh semantic-free card digests for the next incremental review; errors/refusals leave them unchanged. Knowledge runs at finish and explicit import. Only knowledge.finishOnly=false enables threshold extraction after reread.
 
 ### Reserve review and coverage
 

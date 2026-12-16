@@ -4,7 +4,7 @@
 //
 //   node grill.mjs start [--port 4777] [--no-open] [--lang en|ru] [--locale file.json] [--continue] [--resume-stopped]   start server, set language, open browser; --continue releases a finish boundary
 //   node grill.mjs init   < {"title","brief","arch","questions":[...]}   load the first questions
-//   node grill.mjs wait   [--timeout 280] [--inbox] [--inline]       block until the user does something
+//   node grill.mjs wait   [--timeout 280] [--inbox [--ready]] [--inline]       block until the user does something
 //   node grill.mjs watch  [--timeout 280] [--max-wait 1800] [--inbox] [--inline] wait across timeouts for one event
 //   node grill.mjs monitor [--status | --stop | --event <delivery>] [--inline]  Codex event-driven wake-up
 //   node grill.mjs reread                 request a whole-map review
@@ -24,6 +24,7 @@
 // GET /api/maps shares list discovery; watch --inbox identifies its map with name (null for legacy).
 // Every command takes [--dir .grill] [--name <name>]: the map lives in <dir>/<name>, or in <dir> itself without --name.
 
+import { changeView } from "./changes.mjs";
 import { knowledgeDelta, evidenceNode, reviewContext, deliveryNode as compactNode, focusedContext as contextProjection, branchIds, indexText, ranking, neighbours, vocabulary, applySemantics, validateDuplicates, reconcileLinks, validateLinks } from "./context.mjs";
 import { validateResults } from "./result-preflight.mjs";
 import { coverageResult, problemGrade } from "./followups.mjs";
@@ -117,7 +118,7 @@ async function serve() {
   await readUsage();
   const settings = config(false);
   let S = readJSON(STATE) || freshState();
-  S.processing = { delaySeconds: 0, autoReread: true, theme: "system", autoCenter: false, ...S.processing };
+  S.processing = { delaySeconds: 0, autoReread: !settings.session.deferReview, theme: "system", autoCenter: false, ...S.processing };
   let processingTimer = null;
   const lifecycleFile = path.join(DIR, "hub-lifecycle.json");
   let lifecycle = readJSON(lifecycleFile) || { managed: false, paused: false, epoch: null };
@@ -488,6 +489,7 @@ ${S.notes || "—"}
     // edits: answer edits not yet graded. A withdrawn edit changed nothing, so it must not cost a run.
     S.rereadJob = { stage: "queued", manual: !!manual, edits: edit ? [edit] : [], settled: false, requestedAt: Date.now() };
     addCause(S.rereadJob, schedulingCause("reread", manual ? "manual" : "answer-edit", edit ? [edit] : []));
+    if (manual) for (const cause of S.deferredReview?.causes || []) if (cause.kind === "reread") addCause(S.rereadJob, cause);
     enqueue({ type: "reread" });
   };
   const dropEdit = id => {
@@ -561,8 +563,16 @@ ${S.notes || "—"}
     }
     return true;
   };
+  // These marks survive restarts but never keep an ordinary answer action running.
+  function deferCheck(kind, ids, changed) {
+    const pending = S.deferredReview ||= { ids: [], causes: [] };
+    if (kind === "reread") pending.reread = true;
+    else pending.ids = [...new Set([...pending.ids, ...ids])];
+    addCause(pending, schedulingCause(kind, kind === "reread" ? "answer-edit" : "descendant-change", changed));
+  }
   const queueReview = (nodes, id, captured = false) => {
     const ids = ancestorIds(nodes, id); if (!ids.length) return;
+    if (!captured && settings.session.deferReview) return deferCheck("reevaluate", ids, [id]);
     if (!captured && S.reevaluationError?.ids.every(id => ids.includes(id))) S.reevaluationError = null;
     const causes = captured ? S.specJob.reviewCauses : S.reevaluation?.causes;
     if (captured) S.specJob.reviewIds = [...new Set([...(S.specJob.reviewIds || []), ...ids])];
@@ -622,6 +632,11 @@ ${S.notes || "—"}
       cover(nodes, a.id, a.coverage);
     }
     validateCoverageTree(captured ? S.specJob.gradingNodes : S.nodes, nodes);
+    if (!captured && S.deferredReview) {
+      const pending = S.deferredReview;
+      pending.ids = pending.ids.filter(id => !seen.has(id));
+      if (!pending.ids.length && !pending.reread) delete S.deferredReview;
+    }
     if (captured) { S.specJob.gradingNodes = nodes; S.specJob.nodes = nodes.map(specNode); S.specJob.reviewIds = job.remaining; delete S.specJob.reviewWork; }
     else { S.nodes = preview.branchCopies(nodes); S.reevaluation = job.remaining.length ? { causes: job.causes, ids: job.remaining } : null; }
     save(); return { ok: true };
@@ -751,7 +766,7 @@ ${S.notes || "—"}
         x.conflictOf?.includes(n.id) || x.gapCoverage?.gaps?.some(g => g.questionIds.includes(n.id)));
     if (!eligible(get(id)) || S.nodes.some(n => n.kind === "preview")) return [];
     const offers = [], seen = new Set([id]), waiting = executableActions(S);
-    for (const a of waiting.slice(0, 2)) {
+    for (const a of waiting.slice(0, 4)) {
       const n = get(a.body.id);
       if (a.sequence !== first.sequence + offers.length + 1 || a.route !== "/api/answer" ||
           a.retryOf || a.resume || a.dependencies.length || seen.has(a.body.id) || !eligible(n) || n.pending ||
@@ -809,10 +824,25 @@ ${S.notes || "—"}
       const branch = []; let parent = source.find(x => x.id === n.parentId);
       while (parent && parent.kind !== "root") { branch.unshift(parent); parent = source.find(x => x.id === parent.parentId); }
       const batch = answerOffer(n.id);
+      const context = focusedContext(source, n.id, n.pending.answer, { titles: true });
+      if (!specLocked(n.id)) {
+        // Include only likely duplicate/evidence candidates. Keep title navigation
+        // and omitted graph IDs intact, even when a complete card does not fit.
+        const delivered = new Set([n.id, ...batch.map(b => b.id), ...context.focus.map(c => c.id), ...context.related.map(c => c.id)]);
+        const query = [n.q, n.pending.answer, ...batch.flatMap(b => [b.question, b.answer])].join(" ");
+        const matches = [];
+        const { focus, questionTitles, ...navigation } = context;
+        let remaining = 2150 - JSON.stringify(navigation).length;
+        for (const { node } of ranking(source.filter(c => c.kind === "q"), query).filter(hit => !delivered.has(hit.node.id)).slice(0, 5)) {
+          const card = deliveryNode(node), size = JSON.stringify(card).length;
+          if (size <= remaining) { matches.push(card); remaining -= size; }
+        }
+        if (matches.length) context.matches = matches;
+      }
       return { type: "answer", ...(batch.length ? { batch } : {}), id: n.id, token: n.pending.token, question: n.q, why: n.why, area: n.area, level: depth(n), priority: rootOf(n).prio,
         answer: n.pending.answer, previousAnswer: n.answer || null, previews: preview.savedContext(n.id, source),
         ancestorIds: ancestorIds(source, n.id),
-        context: { ...focusedContext(source, n.id, n.pending.answer, { titles: true }), ancestorIndex: indexText(source.filter(x => ancestorIds(source, n.id).includes(x.parentId) && !branchIds(source, n.id).has(x.id)), new Set(), false, false), ...(specLocked(n.id) ? { readToken: n.pending.token } : {}) }, capturedForSpec: !!specLocked(n.id),
+        context: { ...context, ancestorIndex: indexText(source.filter(x => ancestorIds(source, n.id).includes(x.parentId) && !branchIds(source, n.id).has(x.id)), new Set(), false, false), ...(specLocked(n.id) ? { readToken: n.pending.token } : {}) }, capturedForSpec: !!specLocked(n.id),
         questionRequests: S.questionRequests.filter(j => subtree(S.nodes, n.id).some(x => x.id === j.parentId)).map(j => ({ id: j.id, parentId: j.parentId, q: j.q })),
         protectedIds: specLocked(n.id) ? subtree(S.nodes, n.id).filter(x => !source.some(s => s.id === x.id && JSON.stringify(contextNode(s)) === JSON.stringify(contextNode(x)))).map(x => x.id) : [],
         };
@@ -940,6 +970,8 @@ ${S.notes || "—"}
       catch (error) { abandonAction(error[1] || String(error), S, { type: "followup", id: frozenFollowup.id, capturedForSpec: true }); save(); return takeEvent(); }
     }
     if (S.specJob && S.specJob.stage !== "refresh" && !S.specJob.waiting.length && S.specJob.reviewIds?.length) return reviewDelivery(true);
+    // Forwarded chats can introduce further targets after a manual review was requested.
+    if (S.rereadJob?.manual && settled() && !rereadThinking()) drainParents();
     if (!S.specJob && S.reevaluation && settled() && !rereadThinking()) return reviewDelivery(false);
     if (S.processing.autoReread && !waitingActions(S).length && !activeActions(S).length && !S.finished && !S.finishPending && !S.rereadJob && rereadReady() && !S.queue.length && qs().some(n => !n.obsolete) && !qs().some(n => !n.obsolete && n.status === "open") && S.autoRereadRevision !== mapRevision()) {
       S.autoRereadRevision = mapRevision();
@@ -1176,6 +1208,7 @@ ${S.notes || "—"}
         save(); throw [409, "Ветка изменилась, получите событие через wait"];
       }
       const answer = n.pending.answer;
+      if (settings.session.deferReview && n.answer && n.answer !== answer) deferCheck("reread", [], [n.id]);
       const status = ["ok", "weak", "gap", "verify"].includes(b.status) ? b.status : "weak";
       const changes = b.branchChanges || {};
       for (const [key, limit] of [["remove", 500], ["move", 500], ["add", 500]]) {
@@ -1329,7 +1362,8 @@ ${S.notes || "—"}
         target.discussMessageIds?.push(target.chat.at(-1).id);
         if (!target.discuss) { target.discuss = "queued"; S.queue.push({ type: "discuss", id: target.id }); }
       }
-      if (result.edited.length) { requestReread(false); if (S.rereadJob) S.rereadJob.settled = true; }
+      if (result.edited.length && settings.session.deferReview) deferCheck("reread", [], result.edited);
+      else if (result.edited.length) { requestReread(false); if (S.rereadJob) S.rereadJob.settled = true; }
       if (b.reread) requestReread(true);
       save(); return { ok: true };
     }
@@ -1563,11 +1597,15 @@ ${S.notes || "—"}
     }
     for (const decision of archiveDecisions) S.archive.find(a => a.id === decision.id).resolution = { id: decision.id, action: decision.action, ...(decision.reason ? { reason: clean(decision.reason, 400) } : {}), ...(decision.parentId ? { parentId: clean(decision.parentId, 80) } : {}), at: Date.now() };
     S.reserve = reserve; S.reserveRevision = reserve === null ? null : mapRevision();
+    if (j.manual && S.deferredReview) {
+      delete S.deferredReview.reread;
+      if (!S.deferredReview.ids.length) delete S.deferredReview;
+    }
     finish({ changed, summary, audit: [...audit.values()] });
     S.rereadSeen = Object.fromEntries(S.nodes.map(n => [n.id, digest(JSON.stringify(contextNode(n)))]));
     S.rereadChatCursor = get("root").chat?.at(-1)?.id || null;
     const changedAnswers = S.nodes.filter(n => n.answer && S.knowledgeSeen?.[n.id] !== digest(JSON.stringify(contextNode(n)))).length;
-    if (changedAnswers >= settings.knowledge.rereadThreshold) requestKnowledge("reread");
+    if (!settings.knowledge.finishOnly && changedAnswers >= settings.knowledge.rereadThreshold) requestKnowledge("reread");
     save();
     if (changed) { writeSession(); pruneImages(); }
     return { ok: true, changed, closed: close.length, merged: merge.length, added: additions.length + coverageAdded, moved: move.length, removed: remove.length };
@@ -1626,9 +1664,40 @@ ${S.notes || "—"}
   }
   // A blocked knowledge job waits for the user (clarification answers, retry or skip): it must not stall admitted actions.
   const underlyingWork = () => S.queue.length || S.specJob || S.rereadJob || S.knowledgeJob && S.knowledgeJob.stage !== "blocked" || S.reevaluation || S.questionRequests.length || S.morePending || S.finishPending || S.nodes.some(n => n.pending || n.discuss || n.analysis || n.job || n.followup?.stage === "queued" || n.followup?.stage === "thinking");
+  // Reserve the boundary action before draining checks. Late input cannot enter
+  // a spec snapshot or move ahead of finish while a review is in progress.
+  function drainParents() {
+    const pending = S.deferredReview;
+    if (!pending || S.reevaluation) return;
+    const ids = pending.ids.filter(id => get(id)?.kind === "q" && get(id).answer && !get(id).obsolete);
+    if (ids.length) S.reevaluation = { ids, causes: pending.causes.filter(c => c.kind === "reevaluate") };
+    else if (!pending.reread) delete S.deferredReview;
+  }
+  function beginDeferredReview(action) {
+    if (!S.deferredReview || !["/api/spec", "/api/finish"].includes(action.route)) return false;
+    drainParents();
+    if (S.deferredReview?.reread) requestReread(true);
+    if (!S.reevaluation && !S.rereadJob) return false;
+    action.reviewFirst = true;
+    return true;
+  }
   function completeActions() {
     if (underlyingWork()) return;
     for (const a of activeActions(S)) {
+      if (a.reviewFirst) {
+        if (beginDeferredReview(a)) return;
+        delete a.reviewFirst;
+        try {
+          actionRoute(a.route, a.body, { capture: (code, body) => {
+            if (code >= 400) throw [code, body.error];
+            a.result = body;
+          } });
+        } catch (error) {
+          failActive(error[1] || error.message);
+          return;
+        }
+        if (underlyingWork()) return;
+      }
       a.status = "done"; a.completedAt = Date.now();
       if (a.route === "/api/finish") { S.actionPaused = true; S.finishBoundary = a.sequence; delete S.finishHold; }
       // The archived input of a vanished target is settled once a retry of that action has run.
@@ -1769,6 +1838,7 @@ ${S.notes || "—"}
               a.status = "needs-decision"; a.error = "Карточка исчезла. Данные сохранены в архиве"; continue;
             }
           }
+          if ((!a.resume || a.resume.type === "spec") && beginDeferredReview(a)) continue;
           if (a.resume) { resumeAction(a); continue; }
           const revisionBefore = a.route === "/api/idea/edit" ? get(body.id)?.revision : undefined;
           actionRoute(a.route, body, { capture: (code, result) => { if (code >= 400) throw [code, result.error]; a.result = result; } });
@@ -1800,6 +1870,7 @@ ${S.notes || "—"}
       for (const a of S.actions) if (a.id === member.id || old.resume && old.group && a.group === old.group) a.retriedBy = next.id;
       next.retryOf = member.id;
       if (member.route === "/api/finish" && !S.finishHold && !S.actionPaused) S.finishHold = next.sequence;
+      if (member.reviewFirst) next.reviewFirst = true;
       if (member.resume) next.resume = { ...structuredClone(member.resume), ...(skipKnowledge ? { skipKnowledge: true } : {}) };
       // A finish or its retried prerequisite must not acquire dependencies on held late input.
       const origin = action => { while (action?.retryOf) action = S.actions.find(a => a.id === action.retryOf); return action; };
@@ -1915,12 +1986,12 @@ ${S.notes || "—"}
         n.pending = { answer, stage: "queued", at: Date.now() }; n.semanticsStale = true;
         if (queued) {
           if (!edited) dropEdit(n.id);
-          save(); if (edited) requestReread(false, n.id);
+          save(); if (edited && !settings.session.deferReview) requestReread(false, n.id);
           return send(res, 200, { ok: true });
         }
         enqueue({ type: "answer", id: n.id });
         // Another card may have been closed by the old text; only a rebuild can change other branches.
-        if (edited) requestReread(false, n.id);
+        if (edited && !settings.session.deferReview) requestReread(false, n.id);
         return send(res, 200, { ok: true });
       }
       if (p === "/api/discuss/read") {
@@ -2611,7 +2682,7 @@ function requestedLocale() {
 }
 
 function config(print = true) {
-  let rereadThreshold, rolloverTokens, legacy = false;
+  let rereadThreshold, rolloverTokens, finishOnly = true, deferReview = true, legacy = false;
   for (const [file, optional] of [[path.join(HERE, "config.default.json"), false], [path.join(BASE, "config.json"), true]]) {
     let input;
     try { input = JSON.parse(fs.readFileSync(file, "utf8")); }
@@ -2630,6 +2701,10 @@ function config(print = true) {
     }
     if (Object.hasOwn(input, "session")) {
       if (!object(input.session)) throw new Error(`Некорректная конфигурация ${file}: session`);
+      if (Object.hasOwn(input.session, "deferReview")) {
+        if (typeof input.session.deferReview !== "boolean") throw new Error("Некорректная настройка session.deferReview");
+        deferReview = input.session.deferReview;
+      }
       if (Object.hasOwn(input.session, "rolloverTokens")) {
         const value = input.session.rolloverTokens;
         if (!Number.isSafeInteger(value) || value < 1) throw new Error(`Некорректная конфигурация ${file}: session.rolloverTokens`);
@@ -2638,6 +2713,10 @@ function config(print = true) {
     }
     if (Object.hasOwn(input, "knowledge")) {
       if (!object(input.knowledge)) throw new Error(`Некорректная конфигурация ${file}: knowledge`);
+      if (Object.hasOwn(input.knowledge, "finishOnly")) {
+        if (typeof input.knowledge.finishOnly !== "boolean") throw new Error("Некорректная настройка knowledge.finishOnly");
+        finishOnly = input.knowledge.finishOnly;
+      }
       if (Object.hasOwn(input.knowledge, "rereadThreshold")) {
         const value = input.knowledge.rereadThreshold;
         if (!Number.isInteger(value) || value < 1 || value > 500) throw new Error(`Некорректная конфигурация ${file}: knowledge.rereadThreshold`);
@@ -2652,7 +2731,7 @@ function config(print = true) {
     }
   }
   if (legacy) console.error("Устаревшие workerReuse/roles.griller игнорируются: события обрабатывает текущая сессия.");
-  const result = { knowledge: { rereadThreshold: rereadThreshold ?? 5 }, session: { rolloverTokens: rolloverTokens ?? 120000 } };
+  const result = { knowledge: { rereadThreshold: rereadThreshold ?? 5, finishOnly }, session: { rolloverTokens: rolloverTokens ?? 120000, deferReview } };
   if (print) console.log(JSON.stringify(result));
   return result;
 }
@@ -2671,6 +2750,10 @@ function printEvent(body, inboxMode = false) {
     // Arrays of cards use one JSON object per line; top-level sections remain pageable.
     const format = value => Array.isArray(value) ? "[\n" + value.map(v => JSON.stringify(v)).join(",\n") + "\n]" : value && typeof value === "object" ? "{\n" + Object.entries(value).map(([k, v]) => JSON.stringify(k) + ":" + format(v)).join(",\n") + "\n}" : JSON.stringify(value);
     atomicWrite(inbox, format(event));
+    if (has("ready") && has("inbox") && Buffer.byteLength(body) <= 128000) {
+      const view = changeView({}, event, { ...event, name: NAME, inbox });
+      if (view) { console.log(JSON.stringify(view)); return; }
+    }
     console.log(JSON.stringify({ type: event.type, ...(event.id === undefined ? {} : { id: event.id }), ...(event.token === undefined ? {} : { token: event.token }), name: NAME, ...(event.hubEpoch ? { hubEpoch: event.hubEpoch } : {}), language: event.language, ...(event.workerContext ? { workerContext: (({ manifest, ...header }) => header)(event.workerContext) } : {}), characters: body.length, inbox, sections: Object.entries(event).map(([key, value]) => ({ key, characters: JSON.stringify(value).length })) }));
   } else console.log(body);
 }

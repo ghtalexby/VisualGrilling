@@ -77,6 +77,9 @@ if (realArg >= 0) {
 }
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "grill-context-"));
 const dir = path.join(cwd, "maps"), map = path.join(dir, "check"), stateFile = path.join(map, "state.json");
+// Exercise the original immediate scheduling contract. Deferred mode has a separate suite.
+fs.mkdirSync(dir, { recursive: true });
+fs.writeFileSync(path.join(dir, "config.json"), JSON.stringify({ session: { deferReview: false }, knowledge: { finishOnly: false } }));
 let server, url, fixture;
 async function start() {
   server = spawn(process.execPath, [cli, "serve", "--dir", dir, "--name", "check", "--port", "0", "--lang", "en"], { cwd, windowsHide: true, stdio: "ignore" });

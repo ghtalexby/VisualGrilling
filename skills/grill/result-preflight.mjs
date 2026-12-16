@@ -75,7 +75,7 @@ export function validateResults(inbox, results, expected) {
       grade(result, "answer", true, inbox.capturedForSpec === true);
       if (result.batch !== undefined) {
         const extra = list(result.batch, "batch");
-        if (inbox.capturedForSpec || !extra.length || extra.length > 2 || extra.length !== inbox.batch?.length) bad("batch.size");
+        if (inbox.capturedForSpec || !extra.length || extra.length > 4 || extra.length !== inbox.batch?.length) bad("batch.size");
         const ids = new Set([inbox.id, ...inbox.batch.map(item => item.id)]);
         for (const [i, item] of extra.entries()) {
           const offered = inbox.batch[i];

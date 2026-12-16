@@ -33,7 +33,7 @@ Honor a direct user request to reread the whole map or mark another question fro
 
 An oversized discussion context returns HTTP 400, records `node.discussError`, and releases only that failed delivery so unrelated queued work can continue. The UI shows the error; all user messages remain saved. After addressing the context limit, send another message to retry the thread (all messages since the last agent reply are delivered together). Resetting the chat clears the error. This is a failed discussion, never a successful partial result.
 
-Replacing an existing answer with different discussion text also queues an automatic incremental reread, as a direct Answer-tab edit does, so decisions in other branches can be reconsidered. The replacement is already graded, so this reread is settled (not cancelable as a withdrawn pending answer). Identical text does not trigger an edit reread; finish-pending/finished maps retain the existing automatic-reread suppression.
+A committed correction through discussion or direct input schedules a consistency check. The default defers this work until Reread, Spec or Finish. With session.deferReview=false the automatic edit review runs immediately.
 
 Each `answers` entry and legacy `assessment` must explicitly choose `ancestors:[{id,status,verdict}]` (empty means checked, unchanged). IDs must be answered current ancestors of that target. Use `reviewAncestors:true` when necessary evidence is missing. Legacy clients may omit both to request separate reassessment; local preflight rejects that omission; never combine it with `ancestors`. Assess substantive resolution as in answer grading.
 

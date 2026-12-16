@@ -1,1 +1,1 @@
-{"knowledge":{"rereadThreshold":5},"session":{"rolloverTokens":120000}}
+{"knowledge":{"rereadThreshold":5,"finishOnly":true},"session":{"rolloverTokens":120000,"deferReview":true}}

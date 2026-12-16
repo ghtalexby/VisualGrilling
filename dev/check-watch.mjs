@@ -85,6 +85,7 @@ try {
   const discussed = (await request("state")).nodes.find(n => n.id === id);
   assert.equal(discussed.discuss, null);
   assert.equal(discussed.chat.at(-1).text, "The answer was checked.");
+  await request("settings", { autoReread: true });
   const automatic = await event(watch(), "reread");
   await request("apply", { type: "reread", token: automatic.token, reserve: [], audit: contextCards(automatic).map(n => ({ id: n.id, action: "keep", reason: "Transport fixture" })) });
   assert.equal((await request("state")).knowledgePending, null);

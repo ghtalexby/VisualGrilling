@@ -383,3 +383,5 @@ A project exceeding 10000 visited entries or 1000 document candidates retains a 
 Run `node dev/check-knowledge-limits.mjs` for entry/document limits, warning propagation, exclusion recovery, blocked incomplete saves, discussion delivery, stale tokens, restart and a failing revision scan. Also run knowledge, actions, workers, monitor, current-work, maps, locale, spec and the disposable simulator checks.
 
 Use `node dev/check-actions.mjs` to cover cancellation, restart, rollback and receipts for grouped first answers. The simulator accepts `--batch` to exercise the optional path. Queue several independent answers before delivery.
+
+Use `node dev/check-deferred.mjs` to verify the [experimental event workflow](contract.md#deferred-checks-and-ready-deliveries), including recovery, batching and delayed publication.

@@ -10,6 +10,9 @@ import { fileURLToPath } from "node:url";
 
 const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "grill-monitor-"));
 const base = path.join(cwd, "maps"), map = path.join(base, "check");
+// Exercise the original immediate scheduling contract. Deferred mode has a separate suite.
+fs.mkdirSync(base, { recursive: true });
+fs.writeFileSync(path.join(base, "config.json"), JSON.stringify({ session: { deferReview: false }, knowledge: { finishOnly: false } }));
 const cli = fileURLToPath(new URL(process.argv.includes("--mirror") ? "../.claude/skills/grill/grill.mjs" : "../skills/grill/grill.mjs", import.meta.url));
 const owner = "11111111-1111-1111-1111-111111111111";
 const log = path.join(cwd, "calls.jsonl"), mode = path.join(cwd, "mode.txt"), fake = path.join(cwd, "codex.cjs");

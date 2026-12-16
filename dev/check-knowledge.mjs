@@ -174,7 +174,7 @@ try {
   }));
   await Promise.all(racers);
 
-  fs.writeFileSync(path.join(maps, "config.json"), JSON.stringify({ knowledge: { rereadThreshold: 1 } }));
+  fs.writeFileSync(path.join(maps, "config.json"), JSON.stringify({ knowledge: { rereadThreshold: 1, finishOnly: false }, session: { deferReview: false } }));
   await start();
   assert.equal((await fetch(url + "api/knowledge")).status, 403);
   assert.equal((await fetch(url + "api/knowledge-ignore", { method: "POST", body: JSON.stringify({ path: "README.md", ignored: true }) })).status, 403);
