@@ -19,6 +19,7 @@ function checkMirror(directory = "") {
 }
 checkMirror();
 const instruction = file => fs.readFileSync(path.join(skillRoot, file), "utf8");
+for (const name of ["changes.md", "changes.mjs"]) assert.ok(instruction(name).trim(), name);
 const workerRules = instruction("worker.md");
 for (const root of [new URL("../skills/grill/", import.meta.url), new URL("../.claude/skills/grill/", import.meta.url)]) {
   const skill = fs.readFileSync(new URL("SKILL.md", root), "utf8");
@@ -36,7 +37,7 @@ for (const file of ["hybrid.md", "monitor.md", "dispatcher.md", "parallel-maps.m
   assert.ok(instruction("SKILL.md").includes(`](${file})`), `Missing mode route: ${file}`);
 }
 // Active procedures must remain local; historical usage and explicit transfer are separate.
-for (const file of ["SKILL.md", "worker.md", "handoff.md", "hybrid.md", "monitor.md", "dispatcher.md", "parallel-maps.md", ...eventFiles, "knowledge.md"]) {
+for (const file of ["SKILL.md", "worker.md", "handoff.md", "changes.md", "hybrid.md", "monitor.md", "dispatcher.md", "parallel-maps.md", ...eventFiles, "knowledge.md"]) {
   assert.doesNotMatch(instruction(file), /spawn_agent|followup_task|wait_agent|prepare-only (?:worker|subagent)|start one fresh foreground worker|Delegate preparation|return(?:ing)? (?:a |the )receipt/i, `Active delegation instruction in ${file}`);
 }
 const handoffRules = instruction("handoff.md");

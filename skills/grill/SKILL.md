@@ -142,6 +142,8 @@ When explicitly selecting pure monitor (immediate arm without the 15-second wait
 
 ### 4.2 Level 0: blocking wait
 
+Read [changes.md](changes.md) once. For continuous blocking use submit.mjs with `--changes --wait 50` and consume next.change directly as documented there. This overrides routine file rereads in worker.md and handoff.md. Keep all evidence checks.
+
 Run `G wait --timeout 50 --inbox`. It waits for user actions and prints one JSON event or a large-event inbox header. Set the shell tool timeout above 50 seconds. If the tool returns a running-process identifier, wait through its continuation tool (`write_stdin` in Codex); that is not yet a map event. Do not start another `wait` before the first finishes, or before applying the delivered event. Provide brief status updates if the environment requires them, without repeating answers in chat.
 
 - `{"type":"timeout"}`: repeat `G wait --timeout 50 --inbox`. After about 30 minutes without events, stop and say in the selected language that grilling is paused, the map is saved, and the user can ask to continue. New answers will queue. Reset the idle timer after any event. All later waits also use `--timeout 50`.
