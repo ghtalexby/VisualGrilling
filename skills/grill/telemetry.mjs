@@ -7,6 +7,8 @@ export function finishUsage(entry, latest, identity) {
   if (entry.usageSession !== identity) return entry.usageDeltaStatus = "session-changed";
   entry.usageEnd = Object.fromEntries(usageFields.map(k => [k, latest[k]]));
   if (!usageFields.every(k => Number.isSafeInteger(entry.usageEnd[k]) && entry.usageEnd[k] >= entry.usageStart[k])) return entry.usageDeltaStatus = "counter-reset";
+  if (entry.usageEnd.cached_input_tokens - entry.usageStart.cached_input_tokens > entry.usageEnd.input_tokens - entry.usageStart.input_tokens) return entry.usageDeltaStatus = "counter-reset";
+  if (entry.usageTokensComplete === false || latest.tokens_complete === false) return entry.usageDeltaStatus = "incomplete-usage";
   entry.usage = Object.fromEntries(usageFields.map(k => [k, entry.usageEnd[k] - entry.usageStart[k]]));
   return entry.usageDeltaStatus = entry.usageTreeComplete === false || latest.tree?.complete === false ? "incomplete-tree" : "observed";
 }

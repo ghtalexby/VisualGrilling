@@ -902,8 +902,13 @@ function renderUsage(){
   const u=offline?null:S.sessionUsage;
   $("#sessionHint").hidden=offline||S.sessionHint!=="rollover";
   const number=n=>new Intl.NumberFormat(document.documentElement.lang).format(n);
-  $("#usageTotal").textContent=u?"Токены сессии:"+" "+number(u.total_tokens):"Токены сессии: нет данных";
+  $("#usageTotal").textContent=u?"Токены сессии:"+" "+number(u.total_tokens)+(u.tokens_complete===false?" ⚠":""):"Токены сессии: нет данных";
   $("#usageDetails").textContent=u?["Вход за все запросы:"+" "+number(u.input_tokens),"Без кэша:"+" "+number(u.input_tokens-u.cached_input_tokens),"Из кэша:"+" "+number(u.cached_input_tokens),"Выход:"+" "+number(u.output_tokens),"В том числе рассуждения:"+" "+number(u.reasoning_output_tokens),"Вся сессия, включая работу вне карты. Повторная передача контекста учитывается в каждом запросе. Это расход токенов, а не размер текущего контекста. Кэш входит во входные токены, рассуждения — в выходные."].join("\n"):"Статистика сессии недоступна.";
+  if(u){
+    const share=u.input_tokens?new Intl.NumberFormat(document.documentElement.lang,{style:"percent",maximumFractionDigits:1}).format(u.cached_input_tokens/u.input_tokens):"—";
+    $("#usageDetails").textContent+="\n"+"Доля кэша:"+" "+share+"\n"+"С первого замера карты в этой сессии:"+" "+(u.since_start_tokens==null?"—":number(u.since_start_tokens));
+    if(u.tokens_complete===false) $("#usageDetails").textContent+="\n"+"Данные о токенах неполны или расходятся.";
+  }
   if(u?.tree) $("#usageDetails").textContent += "\n" + (u.tree.complete?"Учтены основная сессия и рабочие агенты.":"Неполные данные рабочих агентов; показан известный расход.") + "\n" + "Рабочие агенты:" + " " + u.tree.available + "/" + u.tree.workers + "\n" + "Вход основной сессии:" + " " + number(u.tree.parent.input_tokens) + "\n" + "Вход рабочих агентов:" + " " + number(u.tree.workerUsage.input_tokens);
 }
 

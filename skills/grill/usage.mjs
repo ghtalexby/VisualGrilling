@@ -6,7 +6,9 @@ import os from "node:os";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const fields = ["input_tokens", "cached_input_tokens", "output_tokens", "reasoning_output_tokens", "total_tokens"];
-const valid = value => value && fields.every(k => Number.isSafeInteger(value[k]) && value[k] >= 0);
+const valid = value => value && fields.every(k => Number.isSafeInteger(value[k]) && value[k] >= 0)
+  && value.cached_input_tokens <= value.input_tokens && value.reasoning_output_tokens <= value.output_tokens
+  && value.total_tokens === value.input_tokens + value.output_tokens;
 const LIMIT = 4 * 1024 * 1024;
 async function locate(root, id, depth = 0) {
   if (depth > 3) return null;
@@ -25,8 +27,9 @@ async function locate(root, id, depth = 0) {
 
 function threadUsage(resolveBinding) {
   let key, file, searched = 0, checked = 0, cached = null, pending;
+  let checkpoint, atResponse, mismatch, prefix, tail, modified;
   let offset = 0, remainder = "", seen = new Map(), incomplete = false, totals = null, lastInput, fileIdentity;
-  const reset = () => { offset = 0; remainder = ""; seen = new Map(); incomplete = false; totals = null; lastInput = undefined; fileIdentity = undefined; };
+  const reset = () => { prefix = tail = null; checkpoint = null; atResponse = 0; mismatch = false; offset = 0; remainder = ""; seen = new Map(); incomplete = false; totals = null; lastInput = undefined; fileIdentity = undefined; };
   async function update() {
     try {
       const binding = await resolveBinding();
@@ -44,13 +47,24 @@ function threadUsage(resolveBinding) {
       try {
         const stat = await handle.stat(), start = Math.max(0, stat.size - LIMIT);
         const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}`;
-        if (offset > stat.size || fileIdentity !== identity) reset();
+        if (offset > stat.size || fileIdentity !== identity || (offset === stat.size && modified !== stat.mtimeMs)) reset();
+        modified = stat.mtimeMs;
+        // A truncate-and-rewrite can grow beyond the old offset between polls.
+        if (tail && offset < stat.size) {
+          for (const [sample, position] of [[prefix, 0], [tail, offset - tail.length]]) {
+            const boundary = Buffer.alloc(sample.length);
+            const read = await handle.read(boundary, 0, boundary.length, position);
+            if (read.bytesRead !== sample.length || !boundary.equals(sample)) { reset(); break; }
+          }
+        }
         fileIdentity = identity;
         while (offset < stat.size) {
           const chunk = Buffer.alloc(Math.min(stat.size - offset, LIMIT));
           const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
           if (!bytesRead) break;
           offset += bytesRead;
+          prefix ||= Buffer.from(chunk.subarray(0, Math.min(bytesRead, 4096)));
+          tail = Buffer.from(chunk.subarray(Math.max(0, bytesRead - 256), bytesRead));
           const lines = (remainder + chunk.toString("utf8", 0, bytesRead)).split("\n");
           remainder = lines.pop();
           // Usage records are ASCII; discard oversized transcript lines, never parse their contents.
@@ -59,6 +73,13 @@ function threadUsage(resolveBinding) {
             if (!line.trim()) continue;
             let record; try { record = JSON.parse(line); } catch { incomplete = true; continue; }
             if (!record || typeof record !== "object") { incomplete = true; continue; }
+            if (record.type === "event_msg" && record.payload?.type === "token_count" && record.payload.info) {
+              const snapshot = record.payload.info.total_token_usage;
+              if (!valid(snapshot)) { incomplete = true; continue; }
+              checkpoint = Object.fromEntries(fields.map(k => [k, snapshot[k]]));
+              atResponse = seen.size;
+              mismatch = !totals || fields.some(k => totals[k] !== checkpoint[k]);
+            }
             if (record.type !== "token_usage_record") continue;
             const p = record.payload;
             if (p?.thread_id && p.thread_id !== binding.id) continue;
@@ -73,9 +94,15 @@ function threadUsage(resolveBinding) {
             lastInput = p.usage.input_tokens;
           }
         }
-        if (totals && valid(totals)) return cached = { provider: "codex", scope: "session", ...totals,
-          model_responses: incomplete || remainder.trim() ? null : seen.size,
-          model_responses_complete: !incomplete && !remainder.trim(), last_input_tokens: lastInput };
+        if (totals && valid(totals)) {
+          // A cumulative snapshot may cover earlier responses absent from the journal.
+          // Never add the two sources or report an exact response count on disagreement.
+          const agreed = !mismatch && !incomplete && !remainder.trim();
+          const useSnapshot = mismatch && (atResponse === seen.size || checkpoint.total_tokens > totals.total_tokens);
+          return cached = { provider: "codex", scope: "session", ...(useSnapshot ? checkpoint : totals),
+            tokens_complete: agreed, model_responses: agreed ? seen.size : null,
+            model_responses_complete: agreed, ...(!useSnapshot ? { last_input_tokens: lastInput } : {}) };
+        }
         const buffer = Buffer.alloc(Math.min(stat.size, LIMIT));
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
         data = buffer.toString("utf8", 0, bytesRead);
@@ -101,20 +128,20 @@ function threadUsage(resolveBinding) {
           }
         }
         return cached = { provider: "codex", scope: "session", ...Object.fromEntries(fields.map(k => [k, total[k]])),
-          model_responses: null, model_responses_complete: false, ...(input === undefined ? {} : { last_input_tokens: input }) };
+          tokens_complete: !incomplete && !remainder.trim(), model_responses: null, model_responses_complete: false, ...(input === undefined ? {} : { last_input_tokens: input }) };
       }
       return cached = null;
     } catch { file = null; reset(); return cached = null; }
   }
-  const read = () => {
+  const read = (force = false) => {
     if (pending) return pending;
-    if (Date.now() - checked < 1000) return Promise.resolve(cached);
+    if (!force && Date.now() - checked < 1000) return Promise.resolve(cached);
     pending = update().finally(() => { checked = Date.now(); pending = null; });
     return pending;
   };
   read.identity = () => key;
   read.file = () => file;
-  read.fresh = () => pending || update();
+  read.fresh = () => read(true);
   return read;
 }
 
@@ -177,8 +204,8 @@ export function sessionUsage(base, name = null) {
     for (let size = -1; size !== ids.size;) { size = ids.size; for (const [id, parentId] of links) if (ids.has(parentId)) ids.add(id); }
     return { ids: [...ids].filter(id => id !== rootId), complete };
   }
-  async function update() {
-    const main = await parent(); if (!main) return null;
+  async function update(force) {
+    const main = await parent(force); if (!main) return null;
     let current; try { current = await binding(); } catch { return null; }
     const home = current.codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
     const key = JSON.stringify([home, current.id]);
@@ -198,11 +225,13 @@ export function sessionUsage(base, name = null) {
     if (identity !== key) return null;
     if (!descendants.length && discoveryComplete && !discovery) return main;
     const workerUsage = Object.fromEntries(fields.map(k => [k, 0])); let available = 0, responses = 0;
+    let tokensComplete = main.tokens_complete && discoveryComplete && !discovery;
     let responsesComplete = discoveryComplete && !discovery;
     for (const id of descendants) {
       if (!readers.has(id)) readers.set(id, threadUsage(async () => ({ provider: "codex", id, codexHome: home })));
-      const usage = await readers.get(id)(); if (!usage) { responsesComplete = false; continue; }
+      const usage = await readers.get(id)(force); if (!usage) { tokensComplete = responsesComplete = false; continue; }
       available++;
+      tokensComplete &&= usage.tokens_complete;
       for (const k of fields) workerUsage[k] += usage[k];
       if (usage.model_responses_complete) responses += usage.model_responses;
       else responsesComplete = false;
@@ -214,13 +243,16 @@ export function sessionUsage(base, name = null) {
     workerUsage.model_responses_complete = responsesComplete;
     const combinedResponses = responses + main.model_responses;
     const combinedComplete = responsesComplete && main.model_responses_complete && Number.isSafeInteger(combinedResponses);
-    return { ...main, ...combined, model_responses: combinedComplete ? combinedResponses : null,
+    return { ...main, ...combined, tokens_complete: tokensComplete, model_responses: combinedComplete ? combinedResponses : null,
       model_responses_complete: combinedComplete, scope: "session-tree", tree: { workers: descendants.length, available,
-      complete: discoveryComplete && available === descendants.length,
+      complete: discoveryComplete && !discovery && available === descendants.length,
       parent: { ...Object.fromEntries(fields.map(k => [k, main[k]])), model_responses: main.model_responses,
         model_responses_complete: main.model_responses_complete }, workerUsage } };
   }
-  const read = () => pending || (pending = update().finally(() => { pending = null; }));
+  const read = (force = false) => {
+    if (pending) return force ? pending.then(() => read(true)) : pending;
+    return pending = update(force).finally(() => { pending = null; });
+  };
   read.identity = () => parent.identity();
   // Private accessor: require metadata-proven descent and complete response records.
   // Aggregate/session totals cannot establish an individual worker's last input.

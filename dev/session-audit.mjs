@@ -151,7 +151,7 @@ function correlationCounters(state, recent, sessionIds) {
       ...(Array.isArray(row.workerSessionIds) ? row.workerSessionIds : [])].filter(v => typeof v === "string" && uuid.test(v)).map(v => v.toLowerCase()))] });
   }
   const workers = new Map(), changes = { status: 0, answer: 0, topology: 0, verdictText: 0 };
-  const statuses = Object.fromEntries(["open", "observed", "missing-start", "missing-end", "session-changed", "counter-reset", "incomplete-tree", "interrupted", "unknown"].map(k => [k, 0]));
+  const statuses = Object.fromEntries(["open", "observed", "missing-start", "missing-end", "session-changed", "counter-reset", "incomplete-tree", "incomplete-usage", "interrupted", "unknown"].map(k => [k, 0]));
   let mapped = 0, actionLinked = 0, caused = 0, revisionKnown = 0, live = 0, frozen = 0;
   for (const trace of traces.values()) {
     if (trace.workerAttribution === "declared" && trace.workerSessionIds.length) {

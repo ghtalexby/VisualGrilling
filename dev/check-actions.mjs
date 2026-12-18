@@ -184,6 +184,7 @@ try {
   e = await wait(); assert.equal(e.type, "finish");
   await request("answer", { id, answer: "After boundary" });
   await request("apply", { type: "finish", token: e.token, summary: "Done" });
+  assert.ok((await request("state")).contextStats.recent.findLast(row => row.type === "finish").closedAt);
   assert.equal((await state()).actionQueue.paused, true);
   assert.equal((await state()).queueLength, 0);
   assert.equal((await request("maps")).maps[0].queue, 0);
@@ -521,6 +522,7 @@ try {
   await request("apply", { type: "knowledge", token: e.token, files: [] });
   e = await wait(); assert.equal(e.type, "finish");
   await request("apply", { type: "finish", token: e.token, summary: "Done" });
+  assert.ok((await request("state")).contextStats.recent.findLast(row => row.type === "finish").closedAt);
   assert.equal((await state()).actionQueue.held, 1);
   await request("actions/continue", {});
   e = await wait(); assert.equal(e.type, "discuss"); assert.ok(JSON.stringify(e).includes("After finish")); await reply(e);
@@ -542,6 +544,7 @@ try {
   await request("apply", { type: "knowledge", token: e.token, files: [] });
   e = await wait(); assert.equal(e.type, "finish");
   await request("apply", { type: "finish", token: e.token, summary: "Done" });
+  assert.ok((await request("state")).contextStats.recent.findLast(row => row.type === "finish").closedAt);
   await request("actions/continue", {}); e = await wait(); assert.equal(e.type, "discuss"); await reply(e);
   // Cancelling nonblocking archived input must not turn it into a failed prerequisite.
   [id, other] = await reset();

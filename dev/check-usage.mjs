@@ -30,7 +30,7 @@ const state = async () => (await fetch(url + "api/state", { headers: { "x-grill"
 try {
   assert.equal(await sessionUsage(base)(), null);
   binding(); fs.writeFileSync(file, line(total));
-  assert.deepEqual(await sessionUsage(base)(), { provider: "codex", scope: "session", ...total, model_responses: null, model_responses_complete: false });
+  assert.deepEqual(await sessionUsage(base)(), { provider: "codex", scope: "session", ...total, tokens_complete: true, model_responses: null, model_responses_complete: false });
   fs.appendFileSync(file, line(total) + '{"type":');
   assert.equal((await sessionUsage(base)()).total_tokens, 120);
   fs.writeFileSync(file, line({ ...total, total_tokens: -1 }));
@@ -51,9 +51,9 @@ try {
   const before = await state(); assert.equal(before.sessionUsage.total_tokens, 120);
   fs.appendFileSync(file, line({ ...total, input_tokens: 200, total_tokens: 220 }));
   await sleep(1050);
-  const after = await state(); assert.equal(after.version, before.version); assert.equal(after.sessionUsage.total_tokens, 220);
+  const after = await state(); assert.equal(after.version, before.version); assert.equal(after.sessionUsage.total_tokens, 220); assert.equal(after.sessionUsage.since_start_tokens, 100);
   assert.ok(!JSON.stringify(after.sessionUsage).includes(home));
-  await stop(); await start(); assert.equal((await state()).sessionUsage.total_tokens, 220);
+  await stop(); await start(); assert.equal((await state()).sessionUsage.since_start_tokens, 100);
   const usageRecord = (response, input) => JSON.stringify({ type: "token_usage_record", payload: { thread_id: id, response_id: response, usage: { ...total, input_tokens: input, total_tokens: input + total.output_tokens } } }) + "\n";
   fs.writeFileSync(file, usageRecord("a", 110000) + usageRecord("a", 110000));
   const accurate = sessionUsage(base);
@@ -73,20 +73,53 @@ try {
   await fetch(url + "api/init", { method: "POST", headers, body: JSON.stringify({ title: "Usage", questions: [{ q: "Q?" }] }) });
   const q = (await state()).nodes.find(n => n.kind === "q");
   await fetch(url + "api/answer", { method: "POST", headers, body: JSON.stringify({ id: q.id, answer: "A" }) });
-  const delivered = await (await fetch(url + "api/wait", { headers: { ...headers, "x-grill-cli": "1" } })).json();
+  const delivered = await (await fetch(url + "api/wait?timeout=5", { headers: { ...headers, "x-grill-cli": "1" } })).json();
   assert.equal(delivered.sessionHint, "rollover");
   await fetch(url + "api/apply", { method: "POST", headers: { ...headers, "x-grill-cli": "1" }, body: JSON.stringify({ type: "answer", id: q.id, token: delivered.token, status: "ok", verdict: "Checked", ancestors: [] }) });
   fs.appendFileSync(file, usageRecord("c", 140000)); await sleep(1050);
-  await fetch(url + "api/wait", { headers: { ...headers, "x-grill-cli": "1" } });
+  await fetch(url + "api/wait?timeout=5", { headers: { ...headers, "x-grill-cli": "1" } });
   const stats = (await state()).contextStats;
   assert.equal(stats.totals.answer.usage.input_tokens, 140000);
   assert.equal(stats.recent[0].requests, 2);
+  fs.appendFileSync(file, usageRecord("d", 130000));
+  await fetch(url + "api/init", { method: "POST", headers, body: JSON.stringify({ questions: [{ q: "Reset?" }] }) });
+  assert.equal((await state()).sessionUsage.since_start_tokens, 0);
+  const post = async (route, body) => {
+    const response = await fetch(url + "api/" + route, { method: "POST", headers, body: JSON.stringify(body) });
+    assert.equal(response.status, 200, await response.text());
+  };
+  const wait = async () => (await fetch(url + "api/wait?timeout=5", { headers })).json();
+  await post("finish", {});
+  const knowledge = await wait();
+  assert.equal(knowledge.type, "knowledge");
+  await post("apply", { type: "knowledge", token: knowledge.token, files: [] });
+  const finish = await wait();
+  assert.equal(finish.type, "finish");
+  fs.appendFileSync(file, usageRecord("e", 500));
+  await post("apply", { type: "finish", token: finish.token, summary: "Complete" });
+  const finished = await state();
+  assert.equal(finished.contextStats.totals.finish.usage.input_tokens, 500);
+  assert.equal(finished.sessionUsage.since_start_tokens, 520);
+  const rewritten = sessionUsage(base);
+  fs.writeFileSync(file, usageRecord("a", 100) + usageRecord("b", 200));
+  assert.equal((await rewritten()).input_tokens, 300);
+  fs.writeFileSync(file, usageRecord("a", 150) + usageRecord("b", 200) + usageRecord("c", 300));
+  assert.equal((await rewritten(true)).input_tokens, 650);
   for (const invalid of ["{malformed\n", usageRecord("bad", -1), usageRecord("a", 220000)]) {
     fs.writeFileSync(file, usageRecord("a", 110000) + invalid);
     const partial = await sessionUsage(base)();
     assert.equal(partial.input_tokens, 110000, "Keep observed token aggregates");
     assert.equal(partial.model_responses, null, "Damaged response telemetry is not an exact count");
     assert.equal(partial.model_responses_complete, false);
+  }
+  fs.writeFileSync(file, usageRecord("a", 100) + line({ ...total, input_tokens: 1000, total_tokens: 1020 }));
+  const mismatch = await sessionUsage(base)();
+  assert.equal(mismatch.total_tokens, 1020);
+  assert.equal(mismatch.tokens_complete, false);
+  assert.equal(mismatch.model_responses, null);
+  for (const bad of [{ cached_input_tokens: 101 }, { reasoning_output_tokens: 21 }, { total_tokens: 121 }]) {
+    fs.writeFileSync(file, line({ ...total, ...bad }));
+    assert.equal(await sessionUsage(base)(), null);
   }
   fs.writeFileSync(file, usageRecord("a", 110000));
   const recovery = sessionUsage(base);

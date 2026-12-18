@@ -11,6 +11,7 @@ for (const [start, end, identity, expected] of [
   [null, counters(2), "a", "missing-start"], [counters(1), null, "a", "missing-end"],
   [counters(1), counters(2), "b", "session-changed"], [counters(2), counters(1), "a", "counter-reset"],
   [counters(1), { ...counters(2), tree: { complete: false } }, "a", "incomplete-tree"],
+  [counters(1), { ...counters(2), tokens_complete: false }, "a", "incomplete-usage"],
   [counters(1), counters(2), "a", "observed"]]) {
   const entry = { usageStart: start, usageSession: "a" }; finishUsage(entry, end, identity); assert.equal(entry.usageDeltaStatus, expected);
 }

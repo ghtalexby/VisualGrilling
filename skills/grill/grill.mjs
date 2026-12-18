@@ -114,7 +114,26 @@ async function serve() {
   process.once("exit", releaseServerLock);
   const usageReader = sessionUsage(BASE, NAME);
   let latestUsage = null;
-  const readUsage = async () => latestUsage = await usageReader();
+  const baselineFile = path.join(DIR, "usage-baseline.json");
+  let baseline = readJSON(baselineFile);
+  function measureInterval(usage, reset = false) {
+    if (!usage) {
+      if (reset) {
+        baseline = null;
+        try { fs.unlinkSync(baselineFile); } catch { /* Optional telemetry. */ }
+      }
+      return null;
+    }
+    const key = createHash("sha256").update(usageReader.identity()).digest("hex");
+    if (reset || baseline?.key !== key || (usage.tokens_complete && (!Number.isSafeInteger(baseline.total) || baseline.total < 0))) {
+      baseline = { key, total: usage.tokens_complete ? usage.total_tokens : null };
+      try { atomicWrite(baselineFile, JSON.stringify(baseline)); } catch { /* Optional telemetry. */ }
+    }
+    const sinceStart = usage.tokens_complete && baseline.total !== null && usage.total_tokens >= baseline.total
+      ? usage.total_tokens - baseline.total : null;
+    return { ...usage, since_start_tokens: sinceStart };
+  }
+  const readUsage = async (force = false) => latestUsage = measureInterval(await usageReader(force));
   await readUsage();
   const settings = config(false);
   let S = readJSON(STATE) || freshState();
@@ -908,7 +927,7 @@ ${S.notes || "—"}
     // Count serialized field values, including repeated context, without changing the event.
     const size = value => value === undefined ? 0 : JSON.stringify(value).length;
     const sum = keys => keys.reduce((total, key) => total + size(p[key]), 0);
-    const entry = { type: p.type, deliveryTraceId: p.deliveryTraceId, actionIds: p.actionIds, contextScope: p.contextScope, mapRevision: p.mapRevision, evidenceRevision: p.evidenceRevision, causes: p.causes, workerSessionIds: [], workerAttribution: "missing", usageDeltaStatus: "open", usageTreeComplete: latestUsage?.tree?.complete, at: Date.now(), characters: size(p),
+    const entry = { type: p.type, deliveryTraceId: p.deliveryTraceId, actionIds: p.actionIds, contextScope: p.contextScope, mapRevision: p.mapRevision, evidenceRevision: p.evidenceRevision, causes: p.causes, workerSessionIds: [], workerAttribution: "missing", usageDeltaStatus: "open", usageTreeComplete: latestUsage?.tree?.complete, usageTokensComplete: latestUsage?.tokens_complete, at: Date.now(), characters: size(p),
       focus: sum(["batch", "question", "why", "answer", "previousAnswer", "pendingAnswer", "verdict", "options", "branch", "branchSnapshot", "parent", "idea", "message", "messages", "history", "images", "previews"]) + size(p.context?.focus ?? p.context),
       related: sum(["nodes", "ideas", "projectChat", "sources", "mainQuestions", "problems"]) + size(p.context?.related),
       index: size(p.context?.index) + size(p.context?.relatedIndex) + size(p.context?.relatedIds) + size(p.context?.questionTitles) + size(p.context?.ancestorIndex) + size(p.index), requests: 0,
@@ -2161,11 +2180,13 @@ ${S.notes || "—"}
       if (req.method === "GET" && p === "/api/hub") return send(res, 200, hubStatus());
       if (["/api/wait", "/api/monitor"].includes(p)) checkEpoch(req);
       if (req.method === "GET" && p === "/api/transfer") return send(res, 200, transferStatus());
-      if (req.headers["x-grill-cli"] === "1" && p !== "/api/ping") {
-        await readUsage();
+      const cliRequest = req.headers["x-grill-cli"] === "1" && p !== "/api/ping";
+      const usageBoundary = ["/api/init", "/api/apply", "/api/wait", "/api/monitor"].includes(p);
+      if (cliRequest || usageBoundary) {
+        await readUsage(usageBoundary);
         checkOwner();
         if (["/api/wait", "/api/monitor"].includes(p)) checkEpoch(req);
-        if (activeStats) { activeStats.requests++; const total = S.contextStats.totals[activeStats.type]; total.requests = (total.requests || 0) + 1; }
+        if (cliRequest && activeStats) { activeStats.requests++; const total = S.contextStats.totals[activeStats.type]; total.requests = (total.requests || 0) + 1; }
       }
       if (req.method === "GET" && ["/api/node", "/api/branch", "/api/index", "/api/search", "/api/related"].includes(p)) {
         const token = clean(url.searchParams.get("token"), 80);
@@ -2464,6 +2485,7 @@ ${S.notes || "—"}
         const reserve = b.reserve === undefined ? null : reserveList(b.reserve, [{ id: "root", kind: "root" }, ...questions]);
         const v = S.version;
         const retainedPreviews = preview.reconcile(S.nodes, [{ id: "root", parentId: null, kind: "root" }]).filter(n => n.kind === "preview");
+        if (S.nodes.length > 1) latestUsage = measureInterval(latestUsage, true);
         activeStats = null;
         clearTimeout(processingTimer); processingTimer = null;
         S = { ...freshState(), processing: S.processing, locale: S.locale, version: v, specOwner: S.specOwner, specFile: S.specFile, specUpdatedAt: S.specUpdatedAt, knowledgeSession: randomUUID(),
@@ -2516,6 +2538,7 @@ ${S.notes || "—"}
             if (result.ok === false && activeActions(S).length) abandonAction(result.error || "Ошибка обработки", beforeApply, failedWork);
             for (const task of S.actionTasks || []) if (task.id === b.token) { task.status = result.ok === false ? "failed" : "done"; task.completedAt = Date.now(); }
             completeActions();
+            if (activeStats?.type === "finish" && (b.type === "finish" || b.type === "failure")) closeStats();
             if (b.token) (S.actionReceipts ||= {})[b.token] = result;
           }
           transaction = false; save();

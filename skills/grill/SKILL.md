@@ -184,7 +184,7 @@ An explicit `G start` binds this maps root to the current Codex thread (`CODEX_T
 
 ### Session usage display
 
-The map automatically reads cumulative token usage for the bound Codex session from its local rollout after `start`. Counts include work outside the map and before launch. Observed historical descendants are included in session-tree totals; do not add them again. Incomplete discovery or missing descendant telemetry is labeled incomplete; unavailable parent usage remains null. With complete discovery and no descendants, counts cover only the primary session. Do not estimate tokens or send them in `apply`. Unsupported hosts or missing telemetry display no data. `GET /api/state` exposes nullable `sessionUsage` as documented in the contract.
+The map automatically reads cumulative token usage for the bound Codex session from its local rollout after `start`. Counts include work outside the map and before launch. Observed historical descendants are included in session-tree totals; do not add them again. Incomplete discovery or missing descendant telemetry is labeled incomplete; unavailable parent usage remains null. With complete discovery and no descendants, counts cover only the primary session. Do not estimate tokens or send them in `apply`. The tooltip shows the cached input share and the session increase since the first complete map measurement. A warning marks incomplete or inconsistent token data. Unsupported hosts or missing telemetry display no data. `GET /api/state` exposes nullable `sessionUsage` as documented in the contract.
 
 ## Copied continuation context
 

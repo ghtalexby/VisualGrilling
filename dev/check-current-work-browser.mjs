@@ -240,6 +240,12 @@ try {
   assert.equal(await js('document.querySelector("#usageDetails").textContent.startsWith("Input across all requests: 100\\nUncached: 20\\nCached: 80\\nOutput: 20\\nIncluding reasoning: 5")'), true);
   assert.equal(await js('/[А-Яа-я]/.test(document.querySelector("#usageDetails").textContent)'), false);
   assert.equal(await js('document.querySelector("#usageDetails").hidden'), true);
+  await js('Object.assign(S.sessionUsage,{tokens_complete:false,since_start_tokens:null});renderUsage()');
+  assert.ok(await js('document.querySelector("#usageTotal").textContent.includes("⚠")'));
+  assert.ok(await js('document.querySelector("#usageDetails").textContent.includes("Token data is incomplete")'));
+  await js('Object.assign(S.sessionUsage,{tokens_complete:true,since_start_tokens:25});renderUsage()');
+  assert.ok(await js('document.querySelector("#usageDetails").textContent.includes("Cache share: 80%")'));
+  assert.ok(await js('document.querySelector("#usageDetails").textContent.includes("this session: 25")'));
   await js('S.sessionUsage.tree={complete:false,workers:2,available:1,parent:{input_tokens:40},workerUsage:{input_tokens:60}};renderUsage()');
   assert.equal(await js('document.querySelector("#usageDetails").textContent.includes("Worker telemetry is incomplete")'), true);
   assert.equal(await js('document.querySelector("#usageDetails").textContent.includes("Worker agents: 1/2")'), true);
