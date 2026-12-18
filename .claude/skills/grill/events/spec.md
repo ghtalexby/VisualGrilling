@@ -21,3 +21,5 @@ Specification events are already filtered to include only ok ideas and their com
 
 
 Specification preview nodes carry purpose and immutable `link`/commit: include those supplied links and explain that they require the local map server. Never replace them with live versions or later saved state. Preview nodes have no grade and are outside question audits/counts. Do not move previews with question operations or add questions beneath them; the server manages their placement through the preview lifecycle.
+
+Carry confirmed examples into Checks with source, input, starting state and agreed observable result, including side effects when known. Label unexecuted checks as pending. Keep competing or proposed outcomes explicitly unconfirmed and link them to Open questions.
