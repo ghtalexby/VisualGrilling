@@ -321,7 +321,7 @@ label.fl{display:flex;flex-direction:column;gap:6px}
   <div class="lrow"><div class="ledger" id="ledger"></div><div class="agent-controls"><div class="notification-control" id="notificationControl" hidden><button class="btn" id="bNotifications" type="button" title="Уведомления" aria-label="Уведомления" aria-expanded="false" aria-controls="notificationsPanel"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span id="notificationCount">0</span></button><section id="notificationsPanel" aria-labelledby="notificationsTitle" tabindex="-1" hidden><div class="notifications-head"><b id="notificationsTitle">Уведомления</b><button class="btn small" id="closeNotifications" type="button">Закрыть</button></div><div id="notificationItems">  <div id="sessionHint" class="why" role="status" hidden>Продолжение в новой сессии снизит расход токенов. Скопируйте контекст у названия карты.</div>
   <div id="queueNotice" role="status"></div>
   <div id="transferNotice" class="why" role="status" hidden></div><div id="resumeNotice" class="why" role="status" hidden></div>
-  <div id="finishedNotice" hidden></div></div><p id="notificationsEmpty">Нет уведомлений</p></section></div><div class="conn" id="conn"></div><div class="queue-control" id="queueControl"><button class="queue-circle" id="queueCount" title="Очередь" hidden></button><button class="queue-circle" id="queueIssues" title="Ошибки очереди" hidden>!</button><div id="queueWindow" hidden></div></div><div class="session-usage"><button type="button" id="usageTotal" aria-describedby="usageDetails">Токены сессии: нет данных</button><div class="usage-tooltip" id="usageDetails" role="tooltip" hidden></div></div><div class="connection-control" id="connectionControl"><button class="btn agent-control" id="bConnection" aria-label="Проверить связь" title="Проверить связь с агентом и восстановить при отключении"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></svg></button><button class="btn" id="bConnectionMenu" aria-label="Действия с сессией" aria-expanded="false" aria-controls="connectionMenu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="connectionMenu" hidden><button class="btn" id="bTransfer">Продолжить в новой сессии</button><p id="transferStatus" role="status" hidden></p></div></div><button class="btn agent-control" id="bStop" aria-label="Остановить" title="Остановить обработку карты"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button></div></div>
+  <div id="finishedNotice" hidden></div></div><p id="notificationsEmpty">Нет уведомлений</p></section></div><div class="conn" id="conn"></div><div class="queue-control" id="queueControl"><button class="queue-circle" id="queueCount" title="Очередь" hidden></button><button class="queue-circle" id="queueIssues" title="Ошибки очереди" hidden>!</button><div id="queueWindow" hidden></div></div><div class="session-usage" hidden><button type="button" id="usageTotal" aria-describedby="usageDetails">Токены сессии: нет данных</button><div class="usage-tooltip" id="usageDetails" role="tooltip" hidden></div></div><div class="connection-control" id="connectionControl"><button class="btn agent-control" id="bConnection" aria-label="Проверить связь" title="Проверить связь с агентом и восстановить при отключении"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8a15 15 0 0 1 18 0M6 12a10 10 0 0 1 12 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/></svg></button><button class="btn" id="bConnectionMenu" aria-label="Действия с сессией" aria-expanded="false" aria-controls="connectionMenu"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button><div class="spec-menu" id="connectionMenu" hidden><button class="btn" id="bTransfer">Продолжить в новой сессии</button><p id="transferStatus" role="status" hidden></p></div></div><button class="btn agent-control" id="bStop" aria-label="Остановить" title="Остановить обработку карты"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1" fill="currentColor"/></svg></button></div></div>
 
 </header>
 <main>
@@ -898,6 +898,22 @@ function renderHeader(){
 
 /* ---------- panel ---------- */
 function working(t){return`<div class="working"><span class="busy-dot"></span><span>${t}</span></div>`}
+let usageKeyCount=0;
+document.addEventListener("keydown",e=>{
+  if(e.key==="Shift")return;
+  if(e.key!=="8"||e.repeat||e.isComposing||e.ctrlKey||e.altKey||e.metaKey||
+     e.target.isContentEditable||e.target.closest?.("input,textarea,select,[role=textbox]")){
+    usageKeyCount=0;
+    return;
+  }
+  if(++usageKeyCount===4){
+    usageKeyCount=0;
+    const usage=$(".session-usage");
+    hideUsage();
+    usage.hidden=!usage.hidden;
+  }
+},true);
+window.addEventListener("blur",()=>{usageKeyCount=0});
 function renderUsage(){
   const u=offline?null:S.sessionUsage;
   $("#sessionHint").hidden=offline||S.sessionHint!=="rollover";

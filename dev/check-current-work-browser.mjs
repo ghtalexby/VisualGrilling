@@ -234,6 +234,22 @@ try {
   assert.equal(await js('document.querySelector("#bConnection").disabled'), false);
   await js('api=connectionApi;clearError();document.querySelector("#resumeNotice").hidden=true;poll(true)');
 
+  const usageVisible = () => js('document.querySelector("#usageTotal").getClientRects().length > 0');
+  const typeKeys = async (keys, modifiers = 0) => {
+    for (const key of keys) {
+      await cdp("Input.dispatchKeyEvent", { type: "keyDown", key, modifiers });
+      await cdp("Input.dispatchKeyEvent", { type: "keyUp", key });
+    }
+  };
+  assert.equal(await usageVisible(), false);
+  await js('window.testInput=document.body.appendChild(document.createElement("textarea"));testInput.focus()');
+  await typeKeys("8888");
+  await js('testInput.remove();delete window.testInput');
+  assert.equal(await usageVisible(), false);
+  await typeKeys("8887888");
+  assert.equal(await usageVisible(), false);
+  await typeKeys("8");
+  assert.equal(await usageVisible(), true);
   assert.equal(await js('document.querySelector("#usageTotal").textContent'), "Session tokens: no data");
   await js('window.originalApi=api;api=async(...args)=>{const d=await originalApi(...args);if(args[0]==="/api/state")d.sessionUsage={total_tokens:120,input_tokens:100,cached_input_tokens:80,output_tokens:20,reasoning_output_tokens:5};return d};poll()');
   assert.equal(await js('document.querySelector("#usageTotal").textContent'), "Session tokens: 120");
@@ -266,7 +282,11 @@ try {
   assert.equal(await js('document.querySelector("#usageDetails").hidden'), false);
   await cdp("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape"});
   assert.equal(await js('document.querySelector("#usageDetails").hidden'), true);
-  await js('document.querySelector("#usageTotal").blur()');
+  await js('document.querySelector("#usageTotal").blur();document.querySelector("#usageTotal").focus()');
+  await typeKeys("8888", 8); // Some layouts require Shift to type digits.
+  await js('poll()');
+  assert.equal(await usageVisible(), false);
+  assert.equal(await js('document.querySelector("#usageDetails").hidden'), true);
   await js('offline=true;renderHeader()');
   assert.equal(await js('document.querySelector("#usageTotal").textContent'), "Session tokens: no data");
   await js('api=originalApi;hideUsage();poll()');
