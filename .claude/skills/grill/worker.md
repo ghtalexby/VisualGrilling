@@ -71,3 +71,5 @@ Read large `inbox` files in chunks; after compaction use status/file, never re-p
 Project chat is conversation-scoped.
 
 Never read or analyze paths in the knowledge index's `ignored` list, including via filesystem tools. A trailing `/` excludes all current/future descendants; otherwise match the exact file.
+
+Probe typical, boundary and failure/recovery cases. Ask only if evidence leaves consequential outcomes open.

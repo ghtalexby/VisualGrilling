@@ -72,4 +72,4 @@ Project chat is conversation-scoped.
 
 Never read or analyze paths in the knowledge index's `ignored` list, including via filesystem tools. A trailing `/` excludes all current/future descendants; otherwise match the exact file.
 
-For each consequential rule, test your understanding with one typical example, a boundary and a relevant failure or recovery. Compare plausible outcomes against the code and user evidence. Ask only about unresolved differences that change behavior. Fold examples into an existing clarification where possible. A proposed outcome is neither a decision nor a passing test.
+Probe typical, boundary and failure/recovery cases. Ask only if evidence leaves consequential outcomes open.
