@@ -100,6 +100,11 @@ try {
   const finished = await state();
   assert.equal(finished.contextStats.totals.finish.usage.input_tokens, 500);
   assert.equal(finished.sessionUsage.since_start_tokens, 520);
+  binding("codex", other);
+  assert.equal((await state()).sessionUsage, null);
+  fs.appendFileSync(file, usageRecord("f", 600));
+  binding();
+  assert.equal((await state()).sessionUsage.since_start_tokens, 0, "A binding without telemetry breaks the previous interval");
   const rewritten = sessionUsage(base);
   fs.writeFileSync(file, usageRecord("a", 100) + usageRecord("b", 200));
   assert.equal((await rewritten()).input_tokens, 300);

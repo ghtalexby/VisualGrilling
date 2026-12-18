@@ -35,7 +35,7 @@ function threadUsage(resolveBinding) {
       const binding = await resolveBinding();
       if (binding.provider !== "codex" || !UUID.test(binding.id || "")) return cached = null;
       const home = binding.codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-      const nextKey = JSON.stringify([home, binding.id]);
+      const nextKey = JSON.stringify([binding.provider, home, binding.id]);
       if (key !== nextKey) { key = nextKey; file = null; searched = 0; cached = null; reset(); }
       if (!file && Date.now() - searched >= 10000) {
         searched = Date.now();
@@ -205,13 +205,14 @@ export function sessionUsage(base, name = null) {
     return { ids: [...ids].filter(id => id !== rootId), complete };
   }
   async function update(force) {
-    const main = await parent(force); if (!main) return null;
     let current; try { current = await binding(); } catch { return null; }
-    const home = current.codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
-    const key = JSON.stringify([home, current.id]);
+    const home = current?.codexHome || process.env.CODEX_HOME || path.join(os.homedir(), ".codex");
+    if (!current?.provider || !current.id) return null;
+    const key = JSON.stringify([current.provider, home, current.id]);
+    const main = await parent(force || key !== identity);
     if (key !== identity) { identity = key; readers.clear(); metadata.clear(); descendants = []; discovered = 0; discovery = null; discoveryComplete = false; }
     // Avoid mixing a parent read with a newly rebound child tree.
-    if (parent.identity() !== key) return null;
+    if (!main || parent.identity() !== key) return null;
     if (!discovery && Date.now() - discovered >= 10000) {
       const job = discover(home, current.id, parent.file()).then(result => {
         if (identity !== key) return;
@@ -253,7 +254,7 @@ export function sessionUsage(base, name = null) {
     if (pending) return force ? pending.then(() => read(true)) : pending;
     return pending = update(force).finally(() => { pending = null; });
   };
-  read.identity = () => parent.identity();
+  read.identity = () => identity;
   // Private accessor: require metadata-proven descent and complete response records.
   // Aggregate/session totals cannot establish an individual worker's last input.
   read.worker = async id => {

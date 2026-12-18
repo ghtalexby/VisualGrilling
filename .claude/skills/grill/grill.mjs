@@ -117,14 +117,15 @@ async function serve() {
   const baselineFile = path.join(DIR, "usage-baseline.json");
   let baseline = readJSON(baselineFile);
   function measureInterval(usage, reset = false) {
+    const identity = usageReader.identity();
+    const key = identity && createHash("sha256").update(identity).digest("hex");
     if (!usage) {
-      if (reset) {
+      if (reset || (key && baseline && key !== baseline.key)) {
         baseline = null;
         try { fs.unlinkSync(baselineFile); } catch { /* Optional telemetry. */ }
       }
       return null;
     }
-    const key = createHash("sha256").update(usageReader.identity()).digest("hex");
     if (reset || baseline?.key !== key || (usage.tokens_complete && (!Number.isSafeInteger(baseline.total) || baseline.total < 0))) {
       baseline = { key, total: usage.tokens_complete ? usage.total_tokens : null };
       try { atomicWrite(baselineFile, JSON.stringify(baseline)); } catch { /* Optional telemetry. */ }
